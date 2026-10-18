@@ -78,3 +78,5 @@ design/**/*.html
 # Android signing — keep passwords local; keystore tracked by request
 android/key.properties
 
+
+.mcp.json

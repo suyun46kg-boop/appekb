@@ -182,7 +182,7 @@ class _FavoritesWidgetState extends State<FavoritesWidget> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '${valueOrDefault<String>(listing.price?.toStringAsFixed(0), '0')} р',
+                            formatListingPriceLabel(context, listing.price),
                             style: GoogleFonts.inter(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,

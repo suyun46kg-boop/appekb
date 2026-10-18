@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '/auth/supabase_auth/auth_util.dart';
@@ -19,6 +20,8 @@ import 'category_subscriptions.dart';
 const _androidChannelId = 'ekbkyrgyzdar_default';
 const _androidChannelName = 'Уведомления';
 const _androidNotificationIcon = 'ic_notification';
+const _lastPromptKey = 'push_permission_last_prompt';
+const _promptInterval = Duration(days: 3);
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -135,15 +138,50 @@ class PushNotificationService {
     if (kIsWeb) {
       return false;
     }
-    if (Platform.isAndroid) {
-      final androidPlugin = _localNotifications
-          .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>();
-      return await androidPlugin?.areNotificationsEnabled() ?? false;
+    try {
+      if (Platform.isAndroid) {
+        final androidPlugin = _localNotifications
+            .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>();
+        return await androidPlugin?.areNotificationsEnabled() ?? false;
+      }
+      if (!_bootstrapped) {
+        return false;
+      }
+      final settings = await _messaging.getNotificationSettings();
+      return settings.authorizationStatus == AuthorizationStatus.authorized ||
+          settings.authorizationStatus == AuthorizationStatus.provisional;
+    } catch (e) {
+      debugPrint('Failed to read push permission: $e');
+      return false;
     }
-    final settings = await _messaging.getNotificationSettings();
-    return settings.authorizationStatus == AuthorizationStatus.authorized ||
-        settings.authorizationStatus == AuthorizationStatus.provisional;
+  }
+
+  /// Whether the pre-permission sheet may be shown now (at most once per
+  /// [_promptInterval]), so we don't nag on every launch.
+  static Future<bool> _canPromptNow() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final last = prefs.getInt(_lastPromptKey);
+      if (last == null) {
+        return true;
+      }
+      final elapsed = DateTime.now()
+          .difference(DateTime.fromMillisecondsSinceEpoch(last));
+      return elapsed >= _promptInterval;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> _markPrompted() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(
+        _lastPromptKey,
+        DateTime.now().millisecondsSinceEpoch,
+      );
+    } catch (_) {}
   }
 
   /// True while the user is still on the first-run welcome screen.
@@ -158,7 +196,7 @@ class PushNotificationService {
   }
 
   /// Explains why notifications are needed, then shows the system prompt.
-  /// Keeps asking on later visits until the user actually grants permission.
+  /// Asks again at most once per [_promptInterval] until permission is granted.
   static Future<void> maybeAskPermission(BuildContext context) async {
     if (!_initialized) {
       await initialize();
@@ -176,8 +214,15 @@ class PushNotificationService {
       if (!context.mounted || isOnWelcome(context)) {
         return;
       }
+      if (!await _canPromptNow() || !context.mounted) {
+        return;
+      }
 
       _dialogShowing = true;
+      await _markPrompted();
+      if (!context.mounted) {
+        return;
+      }
       final allow = await showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
@@ -190,11 +235,37 @@ class PushNotificationService {
         return;
       }
 
+      await requestPermission();
+    } catch (e) {
+      debugPrint('Push permission request failed: $e');
+    } finally {
+      _dialogShowing = false;
+    }
+  }
+
+  /// Shows the system permission prompt and registers the device token if
+  /// the user allows notifications. Returns whether notifications are on.
+  static Future<bool> requestPermission() async {
+    if (!_initialized) {
+      await initialize();
+    }
+    if (!_initialized) {
+      return false;
+    }
+
+    try {
       if (Platform.isAndroid) {
         final androidPlugin = _localNotifications
             .resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>();
         await androidPlugin?.requestNotificationsPermission();
+      } else if ((await _messaging.getNotificationSettings())
+              .authorizationStatus ==
+          AuthorizationStatus.denied) {
+        // iOS shows the system prompt only once — after a denial the only
+        // way back is the app's page in Settings.
+        await launchUrl(Uri.parse('app-settings:'));
+        return false;
       } else {
         await _messaging.requestPermission(
           alert: true,
@@ -203,13 +274,14 @@ class PushNotificationService {
         );
       }
 
-      if (await isPermissionGranted()) {
+      final granted = await isPermissionGranted();
+      if (granted) {
         await syncDeviceToken();
       }
+      return granted;
     } catch (e) {
       debugPrint('Push permission request failed: $e');
-    } finally {
-      _dialogShowing = false;
+      return false;
     }
   }
 

@@ -255,7 +255,6 @@ class _RailCreateButton extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: EkbTypography.navLabel.copyWith(
-                  fontSize: 10,
                   fontWeight: FontWeight.w600,
                   color: EkbNavigationRail._inactive,
                 ),

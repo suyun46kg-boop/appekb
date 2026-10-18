@@ -127,7 +127,7 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
     }
   }
 
-  /// Every visit: after 15s ask for notifications until the user grants them.
+  /// After 15s on a visit, offer notifications (the service throttles repeats).
   void _schedulePermissionPrompt() {
     _permissionTimer?.cancel();
     _permissionTimer = Timer(const Duration(seconds: 15), _tryAskPermission);
@@ -287,7 +287,7 @@ class NavBarPageState extends State<NavBarPage> {
       currentIndex: currentIndex,
       homeLabel: FFLocalizations.of(context).getText('528yx56i' /* Гланая */),
       searchLabel: FFLocalizations.of(context).getText('6pwnu7xf' /* Найти */),
-      createLabel: FFLocalizations.of(context).getText('c5j5d6pi' /* обявление */),
+      createLabel: FFLocalizations.of(context).getText('c5j5d6pi' /* Объявление */),
       listingsLabel: FFLocalizations.of(context).getText('favnavlbl' /* Нравится */),
       profileLabel: FFLocalizations.of(context).getText('wg3pzmio' /* профиль */),
       onHomeTap: () => _switchTab(0),
@@ -303,7 +303,7 @@ class NavBarPageState extends State<NavBarPage> {
       currentIndex: currentIndex,
       homeLabel: FFLocalizations.of(context).getText('528yx56i' /* Гланая */),
       searchLabel: FFLocalizations.of(context).getText('6pwnu7xf' /* Найти */),
-      createLabel: FFLocalizations.of(context).getText('c5j5d6pi' /* обявление */),
+      createLabel: FFLocalizations.of(context).getText('c5j5d6pi' /* Объявление */),
       listingsLabel: FFLocalizations.of(context).getText('favnavlbl' /* Нравится */),
       profileLabel: FFLocalizations.of(context).getText('wg3pzmio' /* профиль */),
       onHomeTap: () => _switchTab(0),

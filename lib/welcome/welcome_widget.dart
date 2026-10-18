@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '/components/ekbkg_logo.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/services/category_subscriptions.dart';
+import '/services/push_notification_service.dart';
 import 'welcome_model.dart';
 
 export 'welcome_model.dart';
@@ -48,10 +49,19 @@ class _WelcomeWidgetState extends State<WelcomeWidget>
   int _step = 0;
   final Set<int> _picked = {};
 
+  /// Hidden until we know notifications are off, so the button never flashes.
+  bool _notificationsOff = false;
+  bool _notificationStateLoaded = false;
+  bool _requestingPermission = false;
+
+  /// The system prompt was shown (allowed or not) — unlocks the final button.
+  bool _notificationPromptDone = false;
+
   @override
   void initState() {
     super.initState();
     _model = createModel(context, () => WelcomeModel());
+    _refreshNotificationState();
     _intro = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1800),
@@ -66,6 +76,27 @@ class _WelcomeWidgetState extends State<WelcomeWidget>
   }
 
   void _goToInterests() => setState(() => _step = 1);
+
+  Future<void> _refreshNotificationState() async {
+    final granted = await PushNotificationService.isPermissionGranted();
+    if (!mounted) return;
+    setState(() {
+      _notificationsOff = !granted;
+      _notificationStateLoaded = true;
+    });
+  }
+
+  Future<void> _enableNotifications() async {
+    if (_requestingPermission) return;
+    setState(() => _requestingPermission = true);
+    await PushNotificationService.requestPermission();
+    if (!mounted) return;
+    setState(() {
+      _requestingPermission = false;
+      _notificationPromptDone = true;
+    });
+    await _refreshNotificationState();
+  }
 
   Future<void> _finish({required bool save}) async {
     if (save && _picked.isNotEmpty) {
@@ -617,6 +648,49 @@ class _WelcomeWidgetState extends State<WelcomeWidget>
                     ),
                   ),
                   const SizedBox(height: 16),
+                  if (_notificationsOff && !_notificationPromptDone) ...[
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: 56,
+                          child: FilledButton.icon(
+                            onPressed: count == 0 || _requestingPermission
+                                ? null
+                                : _enableNotifications,
+                            icon: const Icon(
+                              Icons.notifications_active_rounded,
+                              size: 22,
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _brand,
+                              disabledBackgroundColor:
+                                  _brand.withValues(alpha: 0.35),
+                              foregroundColor: Colors.white,
+                              disabledForegroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                            label: Text(
+                              l10n.getVariableText(
+                                ruText: 'Включить уведомления',
+                                kyText: 'Билдирмелерди күйгүзүү',
+                              ),
+                              style: GoogleFonts.inter(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 420),
@@ -624,8 +698,12 @@ class _WelcomeWidgetState extends State<WelcomeWidget>
                         width: double.infinity,
                         height: 56,
                         child: FilledButton(
-                          onPressed:
-                              count > 0 ? () => _finish(save: true) : null,
+                          onPressed: count > 0 &&
+                                  _notificationStateLoaded &&
+                                  !(_notificationsOff &&
+                                      !_notificationPromptDone)
+                              ? () => _finish(save: true)
+                              : null,
                           style: FilledButton.styleFrom(
                             backgroundColor: _brand,
                             disabledBackgroundColor:

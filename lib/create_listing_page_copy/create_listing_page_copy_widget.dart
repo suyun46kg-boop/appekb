@@ -1,44 +1,26 @@
-import '/dbdd/category_block_background.dart';
+import '/auth/auth_feedback.dart';
 import '/auth/supabase_auth/auth_util.dart';
 import '/backend/category_utils.dart';
 import '/backend/phone_utils.dart';
 import '/backend/supabase/supabase.dart';
 import '/components/sheet2_widget.dart';
-import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
-import '/flutter_flow/flutter_flow_widgets.dart';
 import '/flutter_flow/upload_data.dart';
 import '/services/ekb_image_cache.dart';
 import '/theme/ekb_breakpoints.dart';
+import '/theme/ekb_form_ui.dart';
 import '/index.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'create_listing_page_copy_model.dart';
 export 'create_listing_page_copy_model.dart';
 
-/// Generate a professional Create Listing UI page with a clean, modern
-/// aesthetic.
-///
-/// Use a vertical scrollable layout with the following elements:
-/// Header: A simple "Create Ad" title at the top.
-/// Category: A ChoiceChips or DropDown widget for selecting a category (e.g.,
-/// Real Estate, Cars, Services).
-/// Inputs:
-/// A TextField for "Ad Title" with a floating label.
-/// A large, multiline TextField for "Description" with a border radius of
-/// 12px.
-/// A TextField for "Phone Number" with a leading icon (phone).
-/// A TextField for "Address" with a trailing icon (map pin).
-/// Media: A "Photo Upload" section using a dashed-line container as a
-/// placeholder, with an "Add Photo" icon and text.
-/// Footer: A fixed or bottom-aligned "Publish" Button, styled with a primary
-/// color, rounded corners, and full width.
-/// Style guidelines: Use 16px content padding, subtle shadows for input
-/// fields, and a light gray background for the page to make the white input
-/// cards pop.
+/// Create / edit listing: photo first, then "what", price and contacts.
+/// Inline errors after the first publish attempt, pinned publish button,
+/// completion progress and a guard against losing unsaved input.
 class CreateListingPageCopyWidget extends StatefulWidget {
   const CreateListingPageCopyWidget({
     super.key,
@@ -55,14 +37,27 @@ class CreateListingPageCopyWidget extends StatefulWidget {
       _CreateListingPageCopyWidgetState();
 }
 
+enum _Field { category, title, description, price, phone, city }
+
 class _CreateListingPageCopyWidgetState
     extends State<CreateListingPageCopyWidget> {
   late CreateListingPageCopyModel _model;
 
-  final scaffoldKey = GlobalKey<ScaffoldState>();
+  final _scrollController = ScrollController();
+  final _categoryKey = GlobalKey<_ShakeBoxState>();
+  final _fieldKeys = {
+    for (final f in _Field.values)
+      if (f != _Field.category) f: GlobalKey<EkbTextFieldState>(),
+  };
 
   bool get _isEditing => widget.editListingId != null;
   bool _isLoadingListing = false;
+  bool _publishing = false;
+  // Inline errors appear only after the first publish attempt.
+  bool _showErrors = false;
+  // Set right before leaving after a successful save.
+  bool _allowPop = false;
+  String _savedSnapshot = '';
 
   @override
   void initState() {
@@ -94,27 +89,36 @@ class _CreateListingPageCopyWidgetState
       if (own.length == 10) {
         _model.numberfildTextController!.text = formatPhoneMask(own);
       }
+      _savedSnapshot = _snapshot();
     }
   }
 
   Future<void> _loadListingForEdit(String id) async {
     setState(() => _isLoadingListing = true);
-    final rows = await ListingsTable().querySingleRow(
-      queryFn: (q) => q.eqOrNull('id', id),
-    );
-    final listing = rows.isNotEmpty ? rows.first : null;
-    if (listing != null) {
-      _model.namefildTextController!.text = listing.title ?? '';
-      _model.opisanifildTextController!.text = listing.description ?? '';
-      _model.pricefildTextController!.text =
-          listing.price != null ? listing.price!.toStringAsFixed(0) : '';
-      _model.numberfildTextController!.text =
-          formatPhoneMask(phoneDigits10(listing.phonnumber ?? ''));
-      _model.cityfildTextController!.text = listing.city ?? '';
-      _model.uploadedFileUrl_uploadData89k = listing.img ?? '';
-      FFAppState().valuecategoryshit = listing.categoryName ?? '';
-      FFAppState().idcategorysheet = listing.categoryId ?? 0;
+    try {
+      final rows = await ListingsTable().querySingleRow(
+        queryFn: (q) => q.eqOrNull('id', id),
+      );
+      final listing = rows.isNotEmpty ? rows.first : null;
+      if (listing != null) {
+        _model.namefildTextController!.text = listing.title ?? '';
+        _model.opisanifildTextController!.text = listing.description ?? '';
+        _model.pricefildTextController!.text =
+            listing.price != null && listing.price! > 0
+                ? _PriceInputFormatter.format(listing.price!.toStringAsFixed(0))
+                : '';
+        _model.numberfildTextController!.text =
+            formatPhoneMask(phoneDigits10(listing.phonnumber ?? ''));
+        _model.cityfildTextController!.text = listing.city ?? '';
+        _model.uploadedFileUrl_uploadData89k = listing.img ?? '';
+        FFAppState().valuecategoryshit = listing.categoryName ?? '';
+        FFAppState().idcategorysheet = listing.categoryId ?? 0;
+      }
+    } catch (e) {
+      debugPrint('Load listing failed: $e');
+      if (mounted) showAuthSnack(context, _t('cl2errload'));
     }
+    _savedSnapshot = _snapshot();
     if (mounted) {
       safeSetState(() => _isLoadingListing = false);
     }
@@ -122,1723 +126,887 @@ class _CreateListingPageCopyWidgetState
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _model.dispose();
-
     super.dispose();
   }
+
+  // ---- values ------------------------------------------------------------
+
+  String _t(String key) => FFLocalizations.of(context).getText(key);
+
+  String get _title => _model.namefildTextController?.text.trim() ?? '';
+  String get _description =>
+      _model.opisanifildTextController?.text.trim() ?? '';
+  String get _priceDigits => (_model.pricefildTextController?.text ?? '')
+      .replaceAll(RegExp(r'\D'), '');
+  String get _phone =>
+      phoneDigits10(_model.numberfildTextController?.text ?? '');
+  String get _city => _model.cityfildTextController?.text.trim() ?? '';
+  String get _photoUrl => _model.uploadedFileUrl_uploadData89k;
+  bool get _uploading => _model.isDataUploading_uploadData89k;
+
+  String _snapshot() => [
+        _title,
+        _description,
+        _priceDigits,
+        _phone,
+        _city,
+        _photoUrl,
+        FFAppState().idcategorysheet,
+      ].join('\u0001');
+
+  bool get _dirty => !_allowPop && _snapshot() != _savedSnapshot;
+
+  /// Error key for [field], or null when it is filled correctly.
+  String? _errorKey(_Field field) {
+    switch (field) {
+      case _Field.category:
+        final id = FFAppState().idcategorysheet;
+        if (id == 0 || FFAppState().valuecategoryshit.trim().isEmpty) {
+          return 'clerrcat';
+        }
+        return kCategoriesRequiringSubcategory.contains(id) ? 'clerrsub' : null;
+      case _Field.title:
+        return _title.isEmpty ? 'clerrttl' : null;
+      case _Field.description:
+        return _description.isEmpty ? 'clerrdes' : null;
+      case _Field.price:
+        // Empty price is fine: it is shown as «Договорная».
+        return _priceDigits.isNotEmpty && double.tryParse(_priceDigits) == null
+            ? 'clerrprc'
+            : null;
+      case _Field.phone:
+        return _phone.length != 10 ? 'clerrphn' : null;
+      case _Field.city:
+        return _city.isEmpty ? 'clerradr' : null;
+    }
+  }
+
+  String? _errorFor(_Field field) {
+    if (!_showErrors) return null;
+    final key = _errorKey(field);
+    return key == null ? null : _t(key);
+  }
+
+  static const _required = [
+    _Field.category,
+    _Field.title,
+    _Field.description,
+    _Field.phone,
+    _Field.city,
+  ];
+
+  int get _doneCount => _required.where((f) => _errorKey(f) == null).length;
+  bool get _formValid => _Field.values.every((f) => _errorKey(f) == null);
+
+  void _refresh() => safeSetState(() {});
+
+  // ---- actions -----------------------------------------------------------
+
+  Future<void> _openCategorySheet() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await showModalBottomSheet(
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      enableDrag: false,
+      context: context,
+      builder: (context) {
+        return Padding(
+          padding: MediaQuery.viewInsetsOf(context),
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.65,
+            child: const Sheet2Widget(),
+          ),
+        );
+      },
+    );
+    safeSetState(() {});
+  }
+
+  Future<void> _pickPhoto() async {
+    if (_uploading) return;
+    final selectedMedia = await selectMediaWithSourceBottomSheet(
+      context: context,
+      storageFolderPath: 'fotofile1',
+      maxWidth: 1080.00,
+      maxHeight: 1080.00,
+      imageQuality: 78,
+      allowPhoto: true,
+    );
+    if (selectedMedia == null || selectedMedia.isEmpty || !mounted) return;
+    if (!selectedMedia
+        .every((m) => validateFileFormat(m.storagePath, context))) {
+      return;
+    }
+
+    safeSetState(() => _model.isDataUploading_uploadData89k = true);
+    try {
+      final selectedUploadedFiles = selectedMedia
+          .map((m) => FFUploadedFile(
+                name: m.storagePath.split('/').last,
+                bytes: m.bytes,
+                height: m.dimensions?.height,
+                width: m.dimensions?.width,
+                blurHash: m.blurHash,
+                originalFilename: m.originalFilename,
+              ))
+          .toList();
+
+      final downloadUrls = await uploadSupabaseStorageFiles(
+        bucketName: 'images',
+        selectedFiles: selectedMedia,
+      );
+
+      if (selectedUploadedFiles.length == selectedMedia.length &&
+          downloadUrls.length == selectedMedia.length &&
+          downloadUrls.isNotEmpty) {
+        HapticFeedback.lightImpact();
+        safeSetState(() {
+          _model.uploadedLocalFile_uploadData89k = selectedUploadedFiles.first;
+          _model.uploadedFileUrl_uploadData89k = downloadUrls.first;
+        });
+      } else {
+        throw Exception('Upload returned no URL');
+      }
+    } catch (e) {
+      debugPrint('Photo upload failed: $e');
+      if (mounted) showAuthSnack(context, _t('cl2pherr'));
+    } finally {
+      safeSetState(() => _model.isDataUploading_uploadData89k = false);
+    }
+  }
+
+  void _removePhoto() {
+    HapticFeedback.selectionClick();
+    safeSetState(() {
+      _model.uploadedFileUrl_uploadData89k = '';
+      _model.uploadedLocalFile_uploadData89k = const FFUploadedFile();
+    });
+  }
+
+  /// Scrolls to the first invalid field and shakes it.
+  void _pointAt(_Field field) {
+    final key = field == _Field.category ? _categoryKey : _fieldKeys[field]!;
+    final ctx = key.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+        alignment: 0.2,
+      );
+    }
+    if (field == _Field.category) {
+      _categoryKey.currentState?.shake();
+    } else {
+      _fieldKeys[field]!.currentState?.shake();
+    }
+  }
+
+  Future<void> _publish() async {
+    if (_publishing) return;
+    if (_uploading) {
+      showAuthSnack(context, _t('clwaitph'));
+      return;
+    }
+    final invalid = _Field.values.where((f) => _errorKey(f) != null);
+    if (invalid.isNotEmpty) {
+      safeSetState(() => _showErrors = true);
+      _pointAt(invalid.first);
+      return;
+    }
+
+    FocusManager.instance.primaryFocus?.unfocus();
+    safeSetState(() => _publishing = true);
+
+    try {
+      String? sellerName;
+      final sellerRows = await UserTable().querySingleRow(
+        queryFn: (q) => q.eqOrNull('id', currentUserUid),
+      );
+      if (sellerRows.isNotEmpty) {
+        sellerName = sellerRows.first.name;
+      }
+
+      final data = {
+        'title': _title,
+        'description': _description,
+        'price':
+            _priceDigits.isEmpty ? 0.0 : (double.tryParse(_priceDigits) ?? 0.0),
+        'city': _city,
+        'category_id': FFAppState().idcategorysheet,
+        'phonnumber': phoneToStorage(_phone),
+        'category_name': FFAppState().valuecategoryshit,
+        'img': _photoUrl,
+        if (sellerName != null && sellerName.trim().isNotEmpty)
+          'user_name': sellerName,
+      };
+
+      if (_isEditing) {
+        await ListingsTable().update(
+          data: data,
+          matchingRows: (rows) => rows.eqOrNull('id', widget.editListingId),
+        );
+      } else {
+        await ListingsTable().insert({
+          ...data,
+          'user_id': currentUserUid,
+        });
+      }
+    } catch (e) {
+      debugPrint('Save listing failed: $e');
+      HapticFeedback.mediumImpact();
+      if (mounted) {
+        safeSetState(() => _publishing = false);
+        showAuthSnack(context, _t('cl2errsave'));
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    HapticFeedback.lightImpact();
+    _allowPop = true;
+    showAuthSnack(
+      context,
+      _t(_isEditing ? 'cl2saved' : 'cl2added'),
+      isError: false,
+    );
+
+    if (_isEditing) {
+      context.safePop();
+    } else {
+      // Replace the stack so "back" doesn't return to the filled form.
+      context.goNamed(DbddWidget.routeName);
+    }
+  }
+
+  Future<bool> _confirmLeave() async {
+    final isIOS = Theme.of(context).platform == TargetPlatform.iOS;
+    final leave = await showAdaptiveDialog<bool>(
+      context: context,
+      builder: (context) {
+        final stay = _t('cl2stay');
+        final exit = _t('cl2leave');
+        return AlertDialog.adaptive(
+          title: Text(_t('cl2leavet')),
+          content: Text(_t('cl2leaveb')),
+          actions: isIOS
+              ? [
+                  CupertinoDialogAction(
+                    isDefaultAction: true,
+                    onPressed: () => Navigator.pop(context, false),
+                    child: Text(stay),
+                  ),
+                  CupertinoDialogAction(
+                    isDestructiveAction: true,
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(exit),
+                  ),
+                ]
+              : [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: Text(stay),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: EkbFormColors.red,
+                    ),
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(exit),
+                  ),
+                ],
+        );
+      },
+    );
+    return leave ?? false;
+  }
+
+  bool _confirmingLeave = false;
+
+  Future<void> _handleBack() async {
+    // A second back press while the dialog is open must not stack another.
+    if (_confirmingLeave) return;
+    if (_dirty) {
+      _confirmingLeave = true;
+      final leave = await _confirmLeave();
+      _confirmingLeave = false;
+      if (!leave) return;
+    }
+    if (!mounted) return;
+    _allowPop = true;
+    context.safePop();
+  }
+
+  // ---- UI ----------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
     context.watch<FFAppState>();
 
-    return GestureDetector(
-      onTap: () {
-        FocusScope.of(context).unfocus();
-        FocusManager.instance.primaryFocus?.unfocus();
-      },
-      child: Scaffold(
-        key: scaffoldKey,
-        backgroundColor: const Color(0xFFF1F4FB),
-        body: Column(
-          children: [
-            _header(context),
-            if (_isLoadingListing)
-              Expanded(
-                child: Center(
-                  child: CircularProgressIndicator(
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      FlutterFlowTheme.of(context).primary,
-                    ),
-                  ),
-                ),
-              )
-            else
-            Expanded(
-              child: Align(
-                alignment: Alignment.topCenter,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark.copyWith(
+        statusBarColor: Colors.transparent,
+      ),
+      child: PopScope(
+        canPop: !_dirty,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _handleBack();
+        },
+        child: GestureDetector(
+          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+          child: Scaffold(
+            backgroundColor: EkbFormColors.bg,
+            body: SafeArea(
+              bottom: false,
+              child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(
                     maxWidth: EkbBreakpoints.maxFormWidth,
                   ),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.max,
-                      children: [
-                        Padding(
-                          padding:
-                              const EdgeInsetsDirectional.fromSTEB(20.0, 0.0, 20.0, 0.0),
-                          child: SingleChildScrollView(
-                            child: Column(
-                          mainAxisSize: MainAxisSize.max,
-                          children: [
-                            Column(
-                              mainAxisSize: MainAxisSize.max,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisSize: MainAxisSize.max,
-                                  children: [
-                                    Text(
-                                      FFLocalizations.of(context).getText(
-                                        'pmvpysvu' /* категория */,
-                                      ),
-                                      style: FlutterFlowTheme.of(context)
-                                          .labelLarge
-                                          .override(
-                                            font: GoogleFonts.inter(
-                                              fontWeight: FontWeight.bold,
-                                              fontStyle:
-                                                  FlutterFlowTheme.of(context)
-                                                      .labelLarge
-                                                      .fontStyle,
-                                            ),
-                                            color: FlutterFlowTheme.of(context)
-                                                .primaryText,
-                                            letterSpacing: 0.0,
-                                            fontWeight: FontWeight.bold,
-                                            fontStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .labelLarge
-                                                    .fontStyle,
-                                          ),
-                                    ),
-                                    Text(
-                                      FFLocalizations.of(context).getText(
-                                        'i3864gzx' /* * */,
-                                      ),
-                                      style: FlutterFlowTheme.of(context)
-                                          .labelLarge
-                                          .override(
-                                            font: GoogleFonts.inter(
-                                              fontWeight: FontWeight.bold,
-                                              fontStyle:
-                                                  FlutterFlowTheme.of(context)
-                                                      .labelLarge
-                                                      .fontStyle,
-                                            ),
-                                            color: FlutterFlowTheme.of(context)
-                                                .error,
-                                            letterSpacing: 0.0,
-                                            fontWeight: FontWeight.bold,
-                                            fontStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .labelLarge
-                                                    .fontStyle,
-                                          ),
-                                    ),
-                                  ].divide(const SizedBox(width: 4.0)),
-                                ),
-                                InkWell(
-                                  splashColor: Colors.transparent,
-                                  focusColor: Colors.transparent,
-                                  hoverColor: Colors.transparent,
-                                  highlightColor: Colors.transparent,
-                                  onTap: () async {
-                                    await showModalBottomSheet(
-                                      isScrollControlled: true,
-                                      backgroundColor: Colors.transparent,
-                                      enableDrag: false,
-                                      context: context,
-                                      builder: (context) {
-                                        return Padding(
-                                          padding: MediaQuery.viewInsetsOf(
-                                              context),
-                                          child: SizedBox(
-                                            height: MediaQuery.sizeOf(context)
-                                                    .height *
-                                                0.65,
-                                            child: const Sheet2Widget(),
-                                          ),
-                                        );
-                                      },
-                                    ).then((value) => safeSetState(() {}));
-                                  },
-                                  child: Container(
-                                    width:
-                                        MediaQuery.sizeOf(context).width * 1.0,
-                                    height: 52.0,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      boxShadow: const [
-                                        BoxShadow(
-                                          blurRadius: 8.0,
-                                          color: Color(0x0A000000),
-                                          offset: Offset(
-                                            0.0,
-                                            2.0,
-                                          ),
-                                        )
-                                      ],
-                                      borderRadius: BorderRadius.circular(12.0),
-                                    ),
-                                    alignment: const AlignmentDirectional(-1.0, 0.0),
-                                    child: Padding(
-                                      padding: const EdgeInsetsDirectional.fromSTEB(
-                                          18.0, 0.0, 0.0, 0.0),
-                                      child: InkWell(
-                                        splashColor: Colors.transparent,
-                                        focusColor: Colors.transparent,
-                                        hoverColor: Colors.transparent,
-                                        highlightColor: Colors.transparent,
-                                        onTap: () async {
-                                          await showModalBottomSheet(
-                                            isScrollControlled: true,
-                                            backgroundColor: Colors.transparent,
-                                            enableDrag: false,
-                                            context: context,
-                                            builder: (context) {
-                                              return Padding(
-                                                padding:
-                                                    MediaQuery.viewInsetsOf(
-                                                        context),
-                                                child: SizedBox(
-                                                  height: MediaQuery.sizeOf(
-                                                              context)
-                                                          .height *
-                                                      0.65,
-                                                  child: const Sheet2Widget(),
-                                                ),
-                                              );
-                                            },
-                                          ).then(
-                                              (value) => safeSetState(() {}));
-                                        },
-                                        child: Text(
-                                          valueOrDefault<String>(
-                                            FFAppState().valuecategoryshit,
-                                            FFLocalizations.of(context)
-                                                .getText('clselcat'),
-                                          ),
-                                          textAlign: TextAlign.start,
-                                          style: FlutterFlowTheme.of(context)
-                                              .bodyMedium
-                                              .override(
-                                                font: GoogleFonts.inter(
-                                                  fontWeight: FontWeight.w600,
-                                                  fontStyle:
-                                                      FlutterFlowTheme.of(
-                                                              context)
-                                                          .bodyMedium
-                                                          .fontStyle,
-                                                ),
-                                                color: const Color(0xBF000000),
-                                                letterSpacing: 0.0,
-                                                fontWeight: FontWeight.w600,
-                                                fontStyle:
-                                                    FlutterFlowTheme.of(context)
-                                                        .bodyMedium
-                                                        .fontStyle,
-                                              ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ].divide(const SizedBox(height: 8.0)),
-                            ),
-                            Column(
-                              mainAxisSize: MainAxisSize.max,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                InkWell(
-                                  splashColor: Colors.transparent,
-                                  focusColor: Colors.transparent,
-                                  hoverColor: Colors.transparent,
-                                  highlightColor: Colors.transparent,
-                                  onTap: () async {
-                                    await showModalBottomSheet(
-                                      isScrollControlled: true,
-                                      backgroundColor: Colors.transparent,
-                                      enableDrag: false,
-                                      context: context,
-                                      builder: (context) {
-                                        return Padding(
-                                          padding: MediaQuery.viewInsetsOf(
-                                              context),
-                                          child: SizedBox(
-                                            height: MediaQuery.sizeOf(context)
-                                                    .height *
-                                                0.65,
-                                            child: const Sheet2Widget(),
-                                          ),
-                                        );
-                                      },
-                                    ).then((value) => safeSetState(() {}));
-                                  },
-                                  child: Text(
-                                    FFLocalizations.of(context).getText(
-                                      'rvbs5vhd' /* называние товара */,
-                                    ),
-                                    style: FlutterFlowTheme.of(context)
-                                        .labelLarge
-                                        .override(
-                                          font: GoogleFonts.inter(
-                                            fontWeight: FontWeight.bold,
-                                            fontStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .labelLarge
-                                                    .fontStyle,
-                                          ),
-                                          color: FlutterFlowTheme.of(context)
-                                              .primaryText,
-                                          letterSpacing: 0.0,
-                                          fontWeight: FontWeight.bold,
-                                          fontStyle:
-                                              FlutterFlowTheme.of(context)
-                                                  .labelLarge
-                                                  .fontStyle,
-                                        ),
-                                  ),
-                                ),
-                                Container(
-                                  width: double.infinity,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        blurRadius: 8.0,
-                                        color: Color(0x0A000000),
-                                        offset: Offset(
-                                          0.0,
-                                          2.0,
-                                        ),
-                                      )
-                                    ],
-                                    borderRadius: BorderRadius.circular(12.0),
-                                  ),
-                                  child: TextFormField(
-                                    controller: _model.namefildTextController,
-                                    focusNode: _model.namefildFocusNode,
-                                    autofocus: false,
-                                    textCapitalization:
-                                        TextCapitalization.words,
-                                    textInputAction: TextInputAction.next,
-                                    obscureText: false,
-                                    decoration: InputDecoration(
-                                      labelStyle: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .override(
-                                            font: GoogleFonts.inter(
-                                              fontWeight:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontWeight,
-                                              fontStyle:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontStyle,
-                                            ),
-                                            color: FlutterFlowTheme.of(context)
-                                                .secondaryText,
-                                            letterSpacing: 0.0,
-                                            fontWeight:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontWeight,
-                                            fontStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontStyle,
-                                          ),
-                                      hintText:
-                                          FFLocalizations.of(context).getText(
-                                        'fpoz2irm' /* пишите называние товара... */,
-                                      ),
-                                      hintStyle: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .override(
-                                            font: GoogleFonts.inter(
-                                              fontWeight:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontWeight,
-                                              fontStyle:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontStyle,
-                                            ),
-                                            color: FlutterFlowTheme.of(context)
-                                                .secondaryText,
-                                            letterSpacing: 0.0,
-                                            fontWeight:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontWeight,
-                                            fontStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontStyle,
-                                          ),
-                                      enabledBorder: OutlineInputBorder(
-                                        borderSide: const BorderSide(
-                                          color: Colors.transparent,
-                                          width: 0.0,
-                                        ),
-                                        borderRadius:
-                                            BorderRadius.circular(12.0),
-                                      ),
-                                      focusedBorder: OutlineInputBorder(
-                                        borderSide: BorderSide(
-                                          color: FlutterFlowTheme.of(context)
-                                              .primary,
-                                          width: 0.0,
-                                        ),
-                                        borderRadius:
-                                            BorderRadius.circular(12.0),
-                                      ),
-                                      errorBorder: OutlineInputBorder(
-                                        borderSide: const BorderSide(
-                                          color: Color(0x00000000),
-                                          width: 0.0,
-                                        ),
-                                        borderRadius:
-                                            BorderRadius.circular(12.0),
-                                      ),
-                                      focusedErrorBorder: OutlineInputBorder(
-                                        borderSide: const BorderSide(
-                                          color: Color(0x00000000),
-                                          width: 0.0,
-                                        ),
-                                        borderRadius:
-                                            BorderRadius.circular(12.0),
-                                      ),
-                                      filled: true,
-                                      fillColor: Colors.white,
-                                      contentPadding:
-                                          const EdgeInsetsDirectional.fromSTEB(
-                                              16.0, 18.0, 16.0, 18.0),
-                                    ),
-                                    style: FlutterFlowTheme.of(context)
-                                        .bodyMedium
-                                        .override(
-                                          font: GoogleFonts.inter(
-                                            fontWeight:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontWeight,
-                                            fontStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontStyle,
-                                          ),
-                                          color: FlutterFlowTheme.of(context)
-                                              .primaryText,
-                                          letterSpacing: 0.0,
-                                          fontWeight:
-                                              FlutterFlowTheme.of(context)
-                                                  .bodyMedium
-                                                  .fontWeight,
-                                          fontStyle:
-                                              FlutterFlowTheme.of(context)
-                                                  .bodyMedium
-                                                  .fontStyle,
-                                        ),
-                                    validator: _model
-                                        .namefildTextControllerValidator
-                                        .asValidator(context),
-                                    inputFormatters: [
-                                      if (!isAndroid && !isiOS)
-                                        TextInputFormatter.withFunction(
-                                            (oldValue, newValue) {
-                                          return TextEditingValue(
-                                            selection: newValue.selection,
-                                            text: newValue.text
-                                                .toCapitalization(
-                                                    TextCapitalization.words),
-                                          );
-                                        }),
-                                    ],
-                                  ),
-                                ),
-                              ].divide(const SizedBox(height: 8.0)),
-                            ),
-                            Column(
-                              mainAxisSize: MainAxisSize.max,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  FFLocalizations.of(context).getText(
-                                    '8rowymcu' /* Описание */,
-                                  ),
-                                  style: FlutterFlowTheme.of(context)
-                                      .labelLarge
-                                      .override(
-                                        font: GoogleFonts.inter(
-                                          fontWeight: FontWeight.bold,
-                                          fontStyle:
-                                              FlutterFlowTheme.of(context)
-                                                  .labelLarge
-                                                  .fontStyle,
-                                        ),
-                                        color: FlutterFlowTheme.of(context)
-                                            .primaryText,
-                                        letterSpacing: 0.0,
-                                        fontWeight: FontWeight.bold,
-                                        fontStyle: FlutterFlowTheme.of(context)
-                                            .labelLarge
-                                            .fontStyle,
-                                      ),
-                                ),
-                                Container(
-                                  width: double.infinity,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        blurRadius: 8.0,
-                                        color: Color(0x0A000000),
-                                        offset: Offset(
-                                          0.0,
-                                          2.0,
-                                        ),
-                                      )
-                                    ],
-                                    borderRadius: BorderRadius.circular(12.0),
-                                  ),
-                                  child: TextFormField(
-                                    controller:
-                                        _model.opisanifildTextController,
-                                    focusNode: _model.opisanifildFocusNode,
-                                    autofocus: false,
-                                    textCapitalization:
-                                        TextCapitalization.sentences,
-                                    obscureText: false,
-                                    decoration: InputDecoration(
-                                      labelStyle: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .override(
-                                            font: GoogleFonts.inter(
-                                              fontWeight:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontWeight,
-                                              fontStyle:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontStyle,
-                                            ),
-                                            color: FlutterFlowTheme.of(context)
-                                                .secondaryText,
-                                            letterSpacing: 0.0,
-                                            fontWeight:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontWeight,
-                                            fontStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontStyle,
-                                          ),
-                                      hintText:
-                                          FFLocalizations.of(context).getText(
-                                        '6cmz1roo' /* подробно опищите товра... */,
-                                      ),
-                                      hintStyle: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .override(
-                                            font: GoogleFonts.inter(
-                                              fontWeight:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontWeight,
-                                              fontStyle:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontStyle,
-                                            ),
-                                            color: FlutterFlowTheme.of(context)
-                                                .secondaryText,
-                                            letterSpacing: 0.0,
-                                            fontWeight:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontWeight,
-                                            fontStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontStyle,
-                                          ),
-                                      enabledBorder: OutlineInputBorder(
-                                        borderSide: const BorderSide(
-                                          color: Colors.transparent,
-                                          width: 0.0,
-                                        ),
-                                        borderRadius:
-                                            BorderRadius.circular(12.0),
-                                      ),
-                                      focusedBorder: OutlineInputBorder(
-                                        borderSide: BorderSide(
-                                          color: FlutterFlowTheme.of(context)
-                                              .primary,
-                                          width: 0.0,
-                                        ),
-                                        borderRadius:
-                                            BorderRadius.circular(12.0),
-                                      ),
-                                      errorBorder: OutlineInputBorder(
-                                        borderSide: const BorderSide(
-                                          color: Color(0x00000000),
-                                          width: 0.0,
-                                        ),
-                                        borderRadius:
-                                            BorderRadius.circular(12.0),
-                                      ),
-                                      focusedErrorBorder: OutlineInputBorder(
-                                        borderSide: const BorderSide(
-                                          color: Color(0x00000000),
-                                          width: 0.0,
-                                        ),
-                                        borderRadius:
-                                            BorderRadius.circular(12.0),
-                                      ),
-                                      filled: true,
-                                      fillColor: Colors.white,
-                                      contentPadding:
-                                          const EdgeInsetsDirectional.fromSTEB(
-                                              16.0, 16.0, 16.0, 16.0),
-                                    ),
-                                    style: FlutterFlowTheme.of(context)
-                                        .bodyMedium
-                                        .override(
-                                          font: GoogleFonts.inter(
-                                            fontWeight:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontWeight,
-                                            fontStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontStyle,
-                                          ),
-                                          color: FlutterFlowTheme.of(context)
-                                              .primaryText,
-                                          letterSpacing: 0.0,
-                                          fontWeight:
-                                              FlutterFlowTheme.of(context)
-                                                  .bodyMedium
-                                                  .fontWeight,
-                                          fontStyle:
-                                              FlutterFlowTheme.of(context)
-                                                  .bodyMedium
-                                                  .fontStyle,
-                                        ),
-                                    minLines: 6,
-                                    maxLines: null,
-                                    keyboardType: TextInputType.multiline,
-                                    validator: _model
-                                        .opisanifildTextControllerValidator
-                                        .asValidator(context),
-                                    inputFormatters: [
-                                      if (!isAndroid && !isiOS)
-                                        TextInputFormatter.withFunction(
-                                            (oldValue, newValue) {
-                                          return TextEditingValue(
-                                            selection: newValue.selection,
-                                            text: newValue.text
-                                                .toCapitalization(
-                                                    TextCapitalization
-                                                        .sentences),
-                                          );
-                                        }),
-                                    ],
-                                  ),
-                                ),
-                              ].divide(const SizedBox(height: 8.0)),
-                            ),
-                            Column(
-                              mainAxisSize: MainAxisSize.max,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  FFLocalizations.of(context).getText(
-                                    '7clhjum9' /* цена */,
-                                  ),
-                                  style: FlutterFlowTheme.of(context)
-                                      .labelLarge
-                                      .override(
-                                        font: GoogleFonts.inter(
-                                          fontWeight: FontWeight.bold,
-                                          fontStyle:
-                                              FlutterFlowTheme.of(context)
-                                                  .labelLarge
-                                                  .fontStyle,
-                                        ),
-                                        color: FlutterFlowTheme.of(context)
-                                            .primaryText,
-                                        letterSpacing: 0.0,
-                                        fontWeight: FontWeight.bold,
-                                        fontStyle: FlutterFlowTheme.of(context)
-                                            .labelLarge
-                                            .fontStyle,
-                                      ),
-                                ),
-                                Container(
-                                  width: double.infinity,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        blurRadius: 8.0,
-                                        color: Color(0x0A000000),
-                                        offset: Offset(
-                                          0.0,
-                                          2.0,
-                                        ),
-                                      )
-                                    ],
-                                    borderRadius: BorderRadius.circular(12.0),
-                                  ),
-                                  child: TextFormField(
-                                    controller: _model.pricefildTextController,
-                                    focusNode: _model.pricefildFocusNode,
-                                    autofocus: false,
-                                    textInputAction: TextInputAction.next,
-                                    obscureText: false,
-                                    decoration: InputDecoration(
-                                      labelStyle: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .override(
-                                            font: GoogleFonts.inter(
-                                              fontWeight:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontWeight,
-                                              fontStyle:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontStyle,
-                                            ),
-                                            color: FlutterFlowTheme.of(context)
-                                                .secondaryText,
-                                            letterSpacing: 0.0,
-                                            fontWeight:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontWeight,
-                                            fontStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontStyle,
-                                          ),
-                                      hintText:
-                                          FFLocalizations.of(context).getText(
-                                        '2nx86b48' /* 0.00 */,
-                                      ),
-                                      hintStyle: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .override(
-                                            font: GoogleFonts.inter(
-                                              fontWeight:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontWeight,
-                                              fontStyle:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontStyle,
-                                            ),
-                                            color: FlutterFlowTheme.of(context)
-                                                .secondaryText,
-                                            letterSpacing: 0.0,
-                                            fontWeight:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontWeight,
-                                            fontStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontStyle,
-                                          ),
-                                      enabledBorder: OutlineInputBorder(
-                                        borderSide: const BorderSide(
-                                          color: Colors.transparent,
-                                          width: 0.0,
-                                        ),
-                                        borderRadius:
-                                            BorderRadius.circular(12.0),
-                                      ),
-                                      focusedBorder: OutlineInputBorder(
-                                        borderSide: BorderSide(
-                                          color: FlutterFlowTheme.of(context)
-                                              .primary,
-                                          width: 0.0,
-                                        ),
-                                        borderRadius:
-                                            BorderRadius.circular(12.0),
-                                      ),
-                                      errorBorder: OutlineInputBorder(
-                                        borderSide: const BorderSide(
-                                          color: Color(0x00000000),
-                                          width: 0.0,
-                                        ),
-                                        borderRadius:
-                                            BorderRadius.circular(12.0),
-                                      ),
-                                      focusedErrorBorder: OutlineInputBorder(
-                                        borderSide: const BorderSide(
-                                          color: Color(0x00000000),
-                                          width: 0.0,
-                                        ),
-                                        borderRadius:
-                                            BorderRadius.circular(12.0),
-                                      ),
-                                      filled: true,
-                                      fillColor: Colors.white,
-                                      contentPadding:
-                                          const EdgeInsetsDirectional.fromSTEB(
-                                              16.0, 18.0, 16.0, 18.0),
-                                      prefixIcon: Icon(
-                                        Icons.currency_ruble_rounded,
-                                        color: FlutterFlowTheme.of(context)
-                                            .secondaryText,
-                                        size: 20.0,
-                                      ),
-                                    ),
-                                    style: FlutterFlowTheme.of(context)
-                                        .bodyMedium
-                                        .override(
-                                          font: GoogleFonts.inter(
-                                            fontWeight:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontWeight,
-                                            fontStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontStyle,
-                                          ),
-                                          color: FlutterFlowTheme.of(context)
-                                              .primaryText,
-                                          letterSpacing: 0.0,
-                                          fontWeight:
-                                              FlutterFlowTheme.of(context)
-                                                  .bodyMedium
-                                                  .fontWeight,
-                                          fontStyle:
-                                              FlutterFlowTheme.of(context)
-                                                  .bodyMedium
-                                                  .fontStyle,
-                                        ),
-                                    keyboardType: TextInputType.number,
-                                    validator: _model
-                                        .pricefildTextControllerValidator
-                                        .asValidator(context),
-                                  ),
-                                ),
-                              ].divide(const SizedBox(height: 8.0)),
-                            ),
-                            Column(
-                              mainAxisSize: MainAxisSize.max,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  FFLocalizations.of(context).getText(
-                                    'jb1kv8r8' /* Контакты */,
-                                  ),
-                                  style: FlutterFlowTheme.of(context)
-                                      .labelLarge
-                                      .override(
-                                        font: GoogleFonts.inter(
-                                          fontWeight: FontWeight.bold,
-                                          fontStyle:
-                                              FlutterFlowTheme.of(context)
-                                                  .labelLarge
-                                                  .fontStyle,
-                                        ),
-                                        color: FlutterFlowTheme.of(context)
-                                            .primaryText,
-                                        letterSpacing: 0.0,
-                                        fontWeight: FontWeight.bold,
-                                        fontStyle: FlutterFlowTheme.of(context)
-                                            .labelLarge
-                                            .fontStyle,
-                                      ),
-                                ),
-                                Container(
-                                  width: double.infinity,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        blurRadius: 8.0,
-                                        color: Color(0x0A000000),
-                                        offset: Offset(
-                                          0.0,
-                                          2.0,
-                                        ),
-                                      )
-                                    ],
-                                    borderRadius: BorderRadius.circular(12.0),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(16.0),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.max,
-                                      children: [
-                                        TextFormField(
-                                          controller:
-                                              _model.numberfildTextController,
-                                          focusNode: _model.numberfildFocusNode,
-                                          autofocus: false,
-                                          textInputAction: TextInputAction.next,
-                                          obscureText: false,
-                                          decoration: InputDecoration(
-                                            labelText:
-                                                FFLocalizations.of(context)
-                                                    .getText(
-                                              'x90g6s5i' /* номер телефона */,
-                                            ),
-                                            labelStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .override(
-                                                      font: GoogleFonts.inter(
-                                                        fontWeight:
-                                                            FlutterFlowTheme.of(
-                                                                    context)
-                                                                .bodyMedium
-                                                                .fontWeight,
-                                                        fontStyle:
-                                                            FlutterFlowTheme.of(
-                                                                    context)
-                                                                .bodyMedium
-                                                                .fontStyle,
-                                                      ),
-                                                      color:
-                                                          FlutterFlowTheme.of(
-                                                                  context)
-                                                              .secondaryText,
-                                                      letterSpacing: 0.0,
-                                                      fontWeight:
-                                                          FlutterFlowTheme.of(
-                                                                  context)
-                                                              .bodyMedium
-                                                              .fontWeight,
-                                                      fontStyle:
-                                                          FlutterFlowTheme.of(
-                                                                  context)
-                                                              .bodyMedium
-                                                              .fontStyle,
-                                                    ),
-                                            hintText: '(900) 000-00-00',
-                                            prefixText: '+7 ',
-                                            prefixStyle: GoogleFonts.inter(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w700,
-                                              color:
-                                                  FlutterFlowTheme.of(context)
-                                                      .primaryText,
-                                            ),
-                                            hintStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .override(
-                                                      font: GoogleFonts.inter(
-                                                        fontWeight:
-                                                            FlutterFlowTheme.of(
-                                                                    context)
-                                                                .bodyMedium
-                                                                .fontWeight,
-                                                        fontStyle:
-                                                            FlutterFlowTheme.of(
-                                                                    context)
-                                                                .bodyMedium
-                                                                .fontStyle,
-                                                      ),
-                                                      color:
-                                                          FlutterFlowTheme.of(
-                                                                  context)
-                                                              .secondaryText,
-                                                      letterSpacing: 0.0,
-                                                      fontWeight:
-                                                          FlutterFlowTheme.of(
-                                                                  context)
-                                                              .bodyMedium
-                                                              .fontWeight,
-                                                      fontStyle:
-                                                          FlutterFlowTheme.of(
-                                                                  context)
-                                                              .bodyMedium
-                                                              .fontStyle,
-                                                    ),
-                                            enabledBorder: OutlineInputBorder(
-                                              borderSide: const BorderSide(
-                                                color: Colors.transparent,
-                                                width: 0.0,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(12.0),
-                                            ),
-                                            focusedBorder: OutlineInputBorder(
-                                              borderSide: BorderSide(
-                                                color:
-                                                    FlutterFlowTheme.of(context)
-                                                        .primary,
-                                                width: 0.0,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(12.0),
-                                            ),
-                                            errorBorder: OutlineInputBorder(
-                                              borderSide: const BorderSide(
-                                                color: Color(0x00000000),
-                                                width: 0.0,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(12.0),
-                                            ),
-                                            focusedErrorBorder:
-                                                OutlineInputBorder(
-                                              borderSide: const BorderSide(
-                                                color: Color(0x00000000),
-                                                width: 0.0,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(12.0),
-                                            ),
-                                            filled: true,
-                                            fillColor: Colors.white,
-                                            contentPadding:
-                                                const EdgeInsetsDirectional.fromSTEB(
-                                                    16.0, 18.0, 16.0, 18.0),
-                                            prefixIcon: Icon(
-                                              Icons.phone_rounded,
-                                              color:
-                                                  FlutterFlowTheme.of(context)
-                                                      .secondaryText,
-                                              size: 20.0,
-                                            ),
-                                          ),
-                                          style: FlutterFlowTheme.of(context)
-                                              .bodyMedium
-                                              .override(
-                                                font: GoogleFonts.inter(
-                                                  fontWeight:
-                                                      FlutterFlowTheme.of(
-                                                              context)
-                                                          .bodyMedium
-                                                          .fontWeight,
-                                                  fontStyle:
-                                                      FlutterFlowTheme.of(
-                                                              context)
-                                                          .bodyMedium
-                                                          .fontStyle,
-                                                ),
-                                                color:
-                                                    FlutterFlowTheme.of(context)
-                                                        .primaryText,
-                                                letterSpacing: 0.0,
-                                                fontWeight:
-                                                    FlutterFlowTheme.of(context)
-                                                        .bodyMedium
-                                                        .fontWeight,
-                                                fontStyle:
-                                                    FlutterFlowTheme.of(context)
-                                                        .bodyMedium
-                                                        .fontStyle,
-                                              ),
-                                          keyboardType: TextInputType.phone,
-                                          inputFormatters: [
-                                            RuPhoneInputFormatter(),
-                                          ],
-                                          validator: _model
-                                              .numberfildTextControllerValidator
-                                              .asValidator(context),
-                                        ),
-                                        const Divider(
-                                          thickness: 1.0,
-                                          indent: 16.0,
-                                          endIndent: 16.0,
-                                          color: Color(0xFFF0F0F0),
-                                        ),
-                                        TextFormField(
-                                          controller:
-                                              _model.cityfildTextController,
-                                          focusNode: _model.cityfildFocusNode,
-                                          autofocus: false,
-                                          textCapitalization:
-                                              TextCapitalization.words,
-                                          textInputAction: TextInputAction.done,
-                                          obscureText: false,
-                                          decoration: InputDecoration(
-                                            labelStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .override(
-                                                      font: GoogleFonts.inter(
-                                                        fontWeight:
-                                                            FlutterFlowTheme.of(
-                                                                    context)
-                                                                .bodyMedium
-                                                                .fontWeight,
-                                                        fontStyle:
-                                                            FlutterFlowTheme.of(
-                                                                    context)
-                                                                .bodyMedium
-                                                                .fontStyle,
-                                                      ),
-                                                      color:
-                                                          FlutterFlowTheme.of(
-                                                                  context)
-                                                              .secondaryText,
-                                                      letterSpacing: 0.0,
-                                                      fontWeight:
-                                                          FlutterFlowTheme.of(
-                                                                  context)
-                                                              .bodyMedium
-                                                              .fontWeight,
-                                                      fontStyle:
-                                                          FlutterFlowTheme.of(
-                                                                  context)
-                                                              .bodyMedium
-                                                              .fontStyle,
-                                                    ),
-                                            hintText:
-                                                FFLocalizations.of(context)
-                                                    .getText(
-                                              '6gy357ko' /*      Адрес... */,
-                                            ),
-                                            hintStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .override(
-                                                      font: GoogleFonts.inter(
-                                                        fontWeight:
-                                                            FlutterFlowTheme.of(
-                                                                    context)
-                                                                .bodyMedium
-                                                                .fontWeight,
-                                                        fontStyle:
-                                                            FlutterFlowTheme.of(
-                                                                    context)
-                                                                .bodyMedium
-                                                                .fontStyle,
-                                                      ),
-                                                      color:
-                                                          FlutterFlowTheme.of(
-                                                                  context)
-                                                              .secondaryText,
-                                                      letterSpacing: 0.0,
-                                                      fontWeight:
-                                                          FlutterFlowTheme.of(
-                                                                  context)
-                                                              .bodyMedium
-                                                              .fontWeight,
-                                                      fontStyle:
-                                                          FlutterFlowTheme.of(
-                                                                  context)
-                                                              .bodyMedium
-                                                              .fontStyle,
-                                                    ),
-                                            enabledBorder: OutlineInputBorder(
-                                              borderSide: const BorderSide(
-                                                color: Colors.transparent,
-                                                width: 0.0,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(12.0),
-                                            ),
-                                            focusedBorder: OutlineInputBorder(
-                                              borderSide: BorderSide(
-                                                color:
-                                                    FlutterFlowTheme.of(context)
-                                                        .primary,
-                                                width: 0.0,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(12.0),
-                                            ),
-                                            errorBorder: OutlineInputBorder(
-                                              borderSide: const BorderSide(
-                                                color: Color(0x00000000),
-                                                width: 0.0,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(12.0),
-                                            ),
-                                            focusedErrorBorder:
-                                                OutlineInputBorder(
-                                              borderSide: const BorderSide(
-                                                color: Color(0x00000000),
-                                                width: 0.0,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(12.0),
-                                            ),
-                                            filled: true,
-                                            fillColor: Colors.white,
-                                            contentPadding:
-                                                const EdgeInsetsDirectional.fromSTEB(
-                                                    16.0, 18.0, 16.0, 18.0),
-                                            suffixIcon: Icon(
-                                              Icons.location_on_rounded,
-                                              color:
-                                                  FlutterFlowTheme.of(context)
-                                                      .secondaryText,
-                                              size: 20.0,
-                                            ),
-                                          ),
-                                          style: FlutterFlowTheme.of(context)
-                                              .bodyMedium
-                                              .override(
-                                                font: GoogleFonts.inter(
-                                                  fontWeight:
-                                                      FlutterFlowTheme.of(
-                                                              context)
-                                                          .bodyMedium
-                                                          .fontWeight,
-                                                  fontStyle:
-                                                      FlutterFlowTheme.of(
-                                                              context)
-                                                          .bodyMedium
-                                                          .fontStyle,
-                                                ),
-                                                color:
-                                                    FlutterFlowTheme.of(context)
-                                                        .primaryText,
-                                                letterSpacing: 0.0,
-                                                fontWeight:
-                                                    FlutterFlowTheme.of(context)
-                                                        .bodyMedium
-                                                        .fontWeight,
-                                                fontStyle:
-                                                    FlutterFlowTheme.of(context)
-                                                        .bodyMedium
-                                                        .fontStyle,
-                                              ),
-                                          validator: _model
-                                              .cityfildTextControllerValidator
-                                              .asValidator(context),
-                                          inputFormatters: [
-                                            if (!isAndroid && !isiOS)
-                                              TextInputFormatter.withFunction(
-                                                  (oldValue, newValue) {
-                                                return TextEditingValue(
-                                                  selection: newValue.selection,
-                                                  text: newValue.text
-                                                      .toCapitalization(
-                                                          TextCapitalization
-                                                              .words),
-                                                );
-                                              }),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ].divide(const SizedBox(height: 8.0)),
-                            ),
-                            Column(
-                              mainAxisSize: MainAxisSize.max,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  FFLocalizations.of(context).getText(
-                                    'h252jkl7' /* Фото */,
-                                  ),
-                                  style: FlutterFlowTheme.of(context)
-                                      .labelLarge
-                                      .override(
-                                        font: GoogleFonts.inter(
-                                          fontWeight: FontWeight.bold,
-                                          fontStyle:
-                                              FlutterFlowTheme.of(context)
-                                                  .labelLarge
-                                                  .fontStyle,
-                                        ),
-                                        color: FlutterFlowTheme.of(context)
-                                            .primaryText,
-                                        letterSpacing: 0.0,
-                                        fontWeight: FontWeight.bold,
-                                        fontStyle: FlutterFlowTheme.of(context)
-                                            .labelLarge
-                                            .fontStyle,
-                                      ),
-                                ),
-                                Material(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(12.0),
-                                  child: InkWell(
-                                    splashColor: const Color(0x101877F2),
-                                    highlightColor: const Color(0x081877F2),
-                                    borderRadius: BorderRadius.circular(12.0),
-                                    onTap: () async {
-                                      if (_model.isDataUploading_uploadData89k) {
-                                        return;
-                                      }
-                                      final selectedMedia =
-                                          await selectMediaWithSourceBottomSheet(
-                                        context: context,
-                                        storageFolderPath: 'fotofile1',
-                                        maxWidth: 1080.00,
-                                        maxHeight: 1080.00,
-                                        imageQuality: 78,
-                                        allowPhoto: true,
-                                      );
-                                      if (selectedMedia == null || selectedMedia.isEmpty) {
-                                        return;
-                                      }
-                                      if (!selectedMedia.every((m) =>
-                                          validateFileFormat(m.storagePath, context))) {
-                                        return;
-                                      }
-
-                                      safeSetState(() =>
-                                          _model.isDataUploading_uploadData89k = true);
-
-                                      try {
-                                        final selectedUploadedFiles = selectedMedia
-                                            .map((m) => FFUploadedFile(
-                                                  name: m.storagePath.split('/').last,
-                                                  bytes: m.bytes,
-                                                  height: m.dimensions?.height,
-                                                  width: m.dimensions?.width,
-                                                  blurHash: m.blurHash,
-                                                  originalFilename: m.originalFilename,
-                                                ))
-                                            .toList();
-
-                                        final downloadUrls =
-                                            await uploadSupabaseStorageFiles(
-                                          bucketName: 'images',
-                                          selectedFiles: selectedMedia,
-                                        );
-
-                                        if (selectedUploadedFiles.length == selectedMedia.length &&
-                                            downloadUrls.length == selectedMedia.length &&
-                                            downloadUrls.isNotEmpty) {
-                                          safeSetState(() {
-                                            _model.uploadedLocalFile_uploadData89k =
-                                                selectedUploadedFiles.first;
-                                            _model.uploadedFileUrl_uploadData89k =
-                                                downloadUrls.first;
-                                          });
-                                          if (context.mounted) {
-                                            ScaffoldMessenger.of(context).showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  FFLocalizations.of(context)
-                                                      .getText('clphotok'),
-                                                  style: TextStyle(
-                                                    color: FlutterFlowTheme.of(context)
-                                                        .primaryText,
-                                                  ),
-                                                ),
-                                                duration: const Duration(milliseconds: 3000),
-                                                backgroundColor:
-                                                    FlutterFlowTheme.of(context).secondary,
-                                              ),
-                                            );
-                                          }
-                                        } else {
-                                          throw Exception(
-                                              'Не удалось получить ссылку на загруженное фото');
-                                        }
-                                      } catch (e) {
-                                        if (context.mounted) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(
-                                              content: Text('Ошибка загрузки фото: $e'),
-                                              backgroundColor:
-                                                  FlutterFlowTheme.of(context).error,
-                                            ),
-                                          );
-                                        }
-                                      } finally {
-                                        safeSetState(() =>
-                                            _model.isDataUploading_uploadData89k = false);
-                                      }
-                                    },
-                                    child: Container(
-                                      width: double.infinity,
-                                      height: 120.0,
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(12.0),
-                                        border: Border.all(
-                                          color: const Color(0xFFCCCCCC),
-                                          width: 1.5,
-                                        ),
-                                      ),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.max,
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        crossAxisAlignment: CrossAxisAlignment.center,
-                                        children: [
-                                          Container(
-                                            width: 52.0,
-                                            height: 52.0,
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFF0F4FF),
-                                              borderRadius: BorderRadius.circular(26.0),
-                                            ),
-                                            child: Align(
-                                              alignment: const AlignmentDirectional(0.0, 0.0),
-                                              child: _model.isDataUploading_uploadData89k
-                                                  ? SizedBox(
-                                                      width: 24.0,
-                                                      height: 24.0,
-                                                      child: CircularProgressIndicator(
-                                                        strokeWidth: 2.5,
-                                                        valueColor: AlwaysStoppedAnimation<Color>(
-                                                          FlutterFlowTheme.of(context).primary,
-                                                        ),
-                                                      ),
-                                                    )
-                                                  : Icon(
-                                                      Icons.cloud_upload_rounded,
-                                                      color: FlutterFlowTheme.of(context).primary,
-                                                      size: 26.0,
-                                                    ),
-                                            ),
-                                          ),
-                                          Padding(
-                                            padding: const EdgeInsetsDirectional.fromSTEB(
-                                                0.0, 8.0, 0.0, 2.0),
-                                            child: Text(
-                                              _model.isDataUploading_uploadData89k
-                                                  ? FFLocalizations.of(context).getText('clloading')
-                                                  : (_model.uploadedFileUrl_uploadData89k.isNotEmpty
-                                                      ? 'изменить фото'
-                                                      : FFLocalizations.of(context).getText(
-                                                          'tyg5vjcc' /* загрузить фото */)),
-                                              style: FlutterFlowTheme.of(context).labelLarge.override(
-                                                    font: GoogleFonts.inter(
-                                                      fontWeight: FontWeight.w600,
-                                                      fontStyle: FlutterFlowTheme.of(context)
-                                                          .labelLarge
-                                                          .fontStyle,
-                                                    ),
-                                                    color: FlutterFlowTheme.of(context).primaryText,
-                                                    letterSpacing: 0.0,
-                                                    fontWeight: FontWeight.w600,
-                                                    fontStyle: FlutterFlowTheme.of(context)
-                                                        .labelLarge
-                                                        .fontStyle,
-                                                  ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                if (_model.uploadedFileUrl_uploadData89k
-                                    .isNotEmpty)
-                                  SingleChildScrollView(
-                                    scrollDirection: Axis.horizontal,
-                                    child: IntrinsicHeight(
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.max,
-                                        children: [
-                                          Stack(
-                                            children: [
-                                              Container(
-                                                width: 80.0,
-                                                height: 80.0,
-                                                decoration: BoxDecoration(
-                                                  color: const Color(0xFFE8EAF0),
-                                                  borderRadius:
-                                                      BorderRadius.circular(10.0),
-                                                ),
-                                                child: ClipRRect(
-                                                  borderRadius:
-                                                      BorderRadius.circular(8.0),
-                                                  child: CachedNetworkImage(
-                                                    imageUrl: _model
-                                                        .uploadedFileUrl_uploadData89k,
-                                                    cacheManager:
-                                                        EkbImageCacheManager
-                                                            .instance,
-                                                    width: 80.0,
-                                                    height: 80.0,
-                                                    fit: BoxFit.cover,
-                                                    memCacheWidth: 400,
-                                                  ),
-                                                ),
-                                              ),
-                                              Positioned(
-                                                top: 2,
-                                                right: 2,
-                                                child: GestureDetector(
-                                                  onTap: () {
-                                                    safeSetState(() {
-                                                      _model.uploadedFileUrl_uploadData89k = '';
-                                                      _model.uploadedLocalFile_uploadData89k =
-                                                          const FFUploadedFile();
-                                                    });
-                                                  },
-                                                  child: Container(
-                                                    decoration: const BoxDecoration(
-                                                      color: Colors.black54,
-                                                      shape: BoxShape.circle,
-                                                    ),
-                                                    padding: const EdgeInsets.all(4.0),
-                                                    child: const Icon(
-                                                      Icons.close_rounded,
-                                                      size: 14.0,
-                                                      color: Colors.white,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ]
-                                            .divide(const SizedBox(width: 10.0))
-                                            .addToStart(const SizedBox(width: 0.0))
-                                            .addToEnd(const SizedBox(width: 0.0)),
-                                      ),
-                                    ),
-                                  ),
-                              ].divide(const SizedBox(height: 12.0)),
-                            ),
-                          ]
-                              .divide(const SizedBox(height: 16.0))
-                              .addToStart(const SizedBox(height: 20.0))
-                              .addToEnd(const SizedBox(height: 100.0)),
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 20, 0),
+                        child: Row(
+                          children: [EkbBackButton(onTap: _handleBack)],
                         ),
                       ),
-                    ),
-                    Align(
-                      alignment: const AlignmentDirectional(0.0, 1.0),
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(
-                            20.0, 0.0, 20.0, 100.0),
-                        child: Container(
-                          width: double.infinity,
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [Color(0xFFF1F4FB), Color(0xFFF1F4FB)],
-                              stops: [0.0, 1.0],
-                              begin: AlignmentDirectional(0.0, -1.0),
-                              end: AlignmentDirectional(0, 1.0),
-                            ),
-                          ),
-                          child: FFButtonWidget(
-                            onPressed: () async {
-                              final title =
-                                  _model.namefildTextController.text.trim();
-                              final description = _model
-                                  .opisanifildTextController.text
-                                  .trim();
-                              final priceText =
-                                  _model.pricefildTextController.text.trim();
-                              final phone = phoneDigits10(
-                                  _model.numberfildTextController.text);
-                              final city =
-                                  _model.cityfildTextController.text.trim();
-
-                              String? errorMessage;
-                              if (_model.isDataUploading_uploadData89k) {
-                                errorMessage = FFLocalizations.of(context)
-                                    .getText('clwaitph');
-                              } else if (title.isEmpty) {
-                                errorMessage = FFLocalizations.of(context)
-                                    .getText('clerrttl');
-                              } else if (description.isEmpty) {
-                                errorMessage = FFLocalizations.of(context)
-                                    .getText('clerrdes');
-                              } else if (priceText.isNotEmpty &&
-                                  (double.tryParse(priceText) ?? 0) <= 0) {
-                                errorMessage = FFLocalizations.of(context)
-                                    .getText('clerrprc');
-                              } else if (FFAppState().idcategorysheet == 0 ||
-                                  FFAppState().valuecategoryshit.trim().isEmpty) {
-                                errorMessage = FFLocalizations.of(context)
-                                    .getText('clerrcat');
-                              } else if (kCategoriesRequiringSubcategory
-                                  .contains(FFAppState().idcategorysheet)) {
-                                errorMessage = FFLocalizations.of(context)
-                                    .getText('clerrsub');
-                              } else if (phone.length != 10) {
-                                errorMessage = FFLocalizations.of(context)
-                                    .getText('clerrphn');
-                              } else if (city.isEmpty) {
-                                errorMessage = FFLocalizations.of(context)
-                                    .getText('clerradr');
-                              }
-
-                              if (errorMessage != null) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(errorMessage),
-                                    backgroundColor:
-                                        FlutterFlowTheme.of(context).error,
+                      Expanded(
+                        child: _isLoadingListing
+                            ? const Center(
+                                child: CircularProgressIndicator(
+                                  valueColor: AlwaysStoppedAnimation(
+                                    EkbFormColors.accent,
                                   ),
-                                );
-                                return;
-                              }
-
-                              String? sellerName;
-                              final sellerRows =
-                                  await UserTable().querySingleRow(
-                                queryFn: (q) =>
-                                    q.eqOrNull('id', currentUserUid),
-                              );
-                              if (sellerRows.isNotEmpty) {
-                                sellerName = sellerRows.first.name;
-                              }
-
-                              final data = {
-                                'title': _model.namefildTextController.text,
-                                'description':
-                                    _model.opisanifildTextController.text,
-                                'price': double.tryParse(
-                                    _model.pricefildTextController.text),
-                                'city': _model.cityfildTextController.text,
-                                'category_id': FFAppState().idcategorysheet,
-                                'phonnumber': phoneToStorage(phone),
-                                'category_name': FFAppState().valuecategoryshit,
-                                'img': _model.uploadedFileUrl_uploadData89k,
-                                if (sellerName != null &&
-                                    sellerName.trim().isNotEmpty)
-                                  'user_name': sellerName,
-                              };
-
-                              if (_isEditing) {
-                                await ListingsTable().update(
-                                  data: data,
-                                  matchingRows: (rows) => rows.eqOrNull(
-                                    'id',
-                                    widget.editListingId,
-                                  ),
-                                );
-                              } else {
-                                await ListingsTable().insert({
-                                  ...data,
-                                  'user_id': currentUserUid,
-                                });
-                              }
-
-                              if (!context.mounted) return;
-
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    _isEditing
-                                        ? FFLocalizations.of(context)
-                                            .getText('clsaved')
-                                        : FFLocalizations.of(context)
-                                            .getText('cladded'),
-                                    style: TextStyle(
-                                      color: FlutterFlowTheme.of(context)
-                                          .primaryText,
-                                    ),
-                                  ),
-                                  duration: const Duration(milliseconds: 4000),
-                                  backgroundColor:
-                                      FlutterFlowTheme.of(context).secondary,
                                 ),
-                              );
-
-                              if (_isEditing) {
-                                context.pop();
-                              } else {
-                                context.pushNamed(DbddWidget.routeName);
-                              }
-                            },
-                            text: FFLocalizations.of(context).getText(
-                              _isEditing
-                                  ? 'editlst02' /* Сохранить */
-                                  : 'i3w2hise' /* Публиковать */,
-                            ),
-                            options: FFButtonOptions(
-                              width: double.infinity,
-                              height: 56.0,
-                              padding: const EdgeInsets.all(8.0),
-                              iconPadding: const EdgeInsetsDirectional.fromSTEB(
-                                  0.0, 0.0, 0.0, 0.0),
-                              color: const Color(0xFF1877F2),
-                              textStyle: FlutterFlowTheme.of(context)
-                                  .titleSmall
-                                  .override(
-                                    font: GoogleFonts.inter(
-                                      fontWeight: FontWeight.bold,
-                                      fontStyle: FlutterFlowTheme.of(context)
-                                          .titleSmall
-                                          .fontStyle,
-                                    ),
-                                    color: Colors.white,
-                                    fontSize: 16.0,
-                                    letterSpacing: 0.0,
-                                    fontWeight: FontWeight.bold,
-                                    fontStyle: FlutterFlowTheme.of(context)
-                                        .titleSmall
-                                        .fontStyle,
-                                  ),
-                              elevation: 0.0,
-                              borderSide: const BorderSide(
-                                color: Colors.transparent,
-                              ),
-                              borderRadius: BorderRadius.circular(16.0),
-                            ),
-                          ),
-                        ),
+                              )
+                            : _form(),
                       ),
-                    ),
-                  ],
+                      _footer(),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         ),
-      ],
-    ),
-  ),
-);
+      ),
+    );
   }
 
-  Widget _header(BuildContext context) {
-    final topPad = MediaQuery.paddingOf(context).top;
+  Widget _form() {
+    return SingleChildScrollView(
+      controller: _scrollController,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _heading(),
+          const SizedBox(height: 24),
+          _PhotoCard(
+            url: _photoUrl,
+            uploading: _uploading,
+            onPick: _pickPhoto,
+            onRemove: _removePhoto,
+            addLabel: _t('cl2phadd'),
+            hint: _t('cl2phhint'),
+            replaceLabel: _t('cl2phrep'),
+            removeLabel: _t('cl2phdel'),
+            loadingLabel: _t('clloading'),
+          ),
+          _section(_t('cl2sabout')),
+          _ShakeBox(
+            key: _categoryKey,
+            child: _CategoryField(
+              label: _t('cl2cat'),
+              value: FFAppState().valuecategoryshit,
+              hasError: _errorFor(_Field.category) != null,
+              onTap: _openCategorySheet,
+            ),
+          ),
+          EkbFieldMessage(error: _errorFor(_Field.category)),
+          const SizedBox(height: 14),
+          EkbTextField(
+            key: _fieldKeys[_Field.title],
+            controller: _model.namefildTextController!,
+            focusNode: _model.namefildFocusNode!,
+            label: _t('cl2ttl'),
+            textCapitalization: TextCapitalization.sentences,
+            textInputAction: TextInputAction.next,
+            onSubmitted: (_) => _model.opisanifildFocusNode?.requestFocus(),
+            onChanged: (_) => _refresh(),
+            helperText: _t('cl2ttlh'),
+            errorText: _errorFor(_Field.title),
+          ),
+          const SizedBox(height: 14),
+          EkbTextField(
+            key: _fieldKeys[_Field.description],
+            controller: _model.opisanifildTextController!,
+            focusNode: _model.opisanifildFocusNode!,
+            label: _t('cl2des'),
+            textCapitalization: TextCapitalization.sentences,
+            minLines: 4,
+            maxLines: 10,
+            onChanged: (_) => _refresh(),
+            helperText: _t('cl2desh'),
+            errorText: _errorFor(_Field.description),
+          ),
+          _section(_t('cl2sprice')),
+          EkbTextField(
+            key: _fieldKeys[_Field.price],
+            controller: _model.pricefildTextController!,
+            focusNode: _model.pricefildFocusNode!,
+            label: _t('cl2prc'),
+            suffixText: '₽',
+            keyboardType: TextInputType.number,
+            inputFormatters: [_PriceInputFormatter()],
+            textInputAction: TextInputAction.next,
+            onSubmitted: (_) => _model.numberfildFocusNode?.requestFocus(),
+            onChanged: (_) => _refresh(),
+            helperText: _t('cl2prch'),
+            errorText: _errorFor(_Field.price),
+          ),
+          _section(_t('cl2scont')),
+          EkbTextField(
+            key: _fieldKeys[_Field.phone],
+            controller: _model.numberfildTextController!,
+            focusNode: _model.numberfildFocusNode!,
+            label: _t('cl2phn'),
+            prefixText: '+7 ',
+            keyboardType: TextInputType.phone,
+            inputFormatters: [RuPhoneInputFormatter()],
+            textInputAction: TextInputAction.next,
+            onSubmitted: (_) => _model.cityfildFocusNode?.requestFocus(),
+            onChanged: (_) => _refresh(),
+            autofillHints: const [AutofillHints.telephoneNumberNational],
+            helperText: _t('cl2phnh'),
+            errorText: _errorFor(_Field.phone),
+          ),
+          const SizedBox(height: 14),
+          EkbTextField(
+            key: _fieldKeys[_Field.city],
+            controller: _model.cityfildTextController!,
+            focusNode: _model.cityfildFocusNode!,
+            label: _t('cl2city'),
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+            onChanged: (_) => _refresh(),
+            autofillHints: const [AutofillHints.addressCity],
+            errorText: _errorFor(_Field.city),
+          ),
+        ],
+      ),
+    );
+  }
 
-    return EkbAppBarBackground(
-      padding: EdgeInsets.fromLTRB(4, topPad + 8, 20, 16),
-      child: Center(
-        child: ConstrainedBox(
-          constraints:
-              const BoxConstraints(maxWidth: EkbBreakpoints.maxHeaderWidth),
-          child: SizedBox(
-            height: 48,
-            child: Stack(
+  Widget _heading() {
+    final total = _required.length;
+    final done = _doneCount;
+    final complete = done == total;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          _t(_isEditing ? 'editlst01' : 'cl2title'),
+          style: ekbText(
+            28,
+            weight: FontWeight.w700,
+            height: 1.15,
+            letterSpacing: -0.6,
+          ),
+        ),
+        const SizedBox(height: 14),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: done / total),
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, _) => LinearProgressIndicator(
+              value: value,
+              minHeight: 6,
+              backgroundColor: EkbFormColors.disabledFill,
+              valueColor: const AlwaysStoppedAnimation(
+                EkbFormColors.accent,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          complete
+              ? _t('cl2progok')
+              : _t('cl2prog')
+                  .replaceAll('{n}', '$done')
+                  .replaceAll('{m}', '$total'),
+          style: ekbText(13, color: EkbFormColors.text2),
+        ),
+      ],
+    );
+  }
+
+  Widget _section(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 32, 4, 12),
+      child: Text(
+        title,
+        style: ekbText(20, weight: FontWeight.w700, letterSpacing: -0.3),
+      ),
+    );
+  }
+
+  Widget _footer() {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: EkbFormColors.bg,
+        border: Border(top: BorderSide(color: EkbFormColors.divider)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        child: EkbPrimaryButton(
+          label: _t(_isEditing ? 'editlst02' : 'cl2pub'),
+          ready: _formValid && !_uploading && !_isLoadingListing,
+          loading: _publishing,
+          onTap: _publish,
+        ),
+      ),
+    );
+  }
+}
+
+/// Wraps any widget so it can be shaken like an [EkbTextField].
+class _ShakeBox extends StatefulWidget {
+  const _ShakeBox({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ShakeBox> createState() => _ShakeBoxState();
+}
+
+class _ShakeBoxState extends State<_ShakeBox>
+    with SingleTickerProviderStateMixin, EkbShakeable {
+  @override
+  Widget build(BuildContext context) => buildShaking(widget.child);
+}
+
+/// Tappable "field" that opens the category sheet.
+class _CategoryField extends StatelessWidget {
+  const _CategoryField({
+    required this.label,
+    required this.value,
+    required this.hasError,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final bool hasError;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = value.trim().isEmpty;
+    return Semantics(
+      button: true,
+      label: empty ? label : '$label: $value',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          constraints: const BoxConstraints(minHeight: 60),
+          padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+          decoration: ekbFieldDecoration(focused: false, hasError: hasError),
+          child: Row(
+            children: [
+              Expanded(
+                child: empty
+                    ? Text(
+                        label,
+                        style: ekbText(16, color: EkbFormColors.text2),
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            label,
+                            style: ekbText(
+                              13,
+                              weight: FontWeight.w500,
+                              color: hasError
+                                  ? EkbFormColors.red
+                                  : EkbFormColors.text2,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            value,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ekbText(17),
+                          ),
+                        ],
+                      ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: EkbFormColors.text2,
+                size: 26,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Large photo slot: empty prompt, upload progress, or the photo itself
+/// with "replace" and "remove" controls.
+class _PhotoCard extends StatelessWidget {
+  const _PhotoCard({
+    required this.url,
+    required this.uploading,
+    required this.onPick,
+    required this.onRemove,
+    required this.addLabel,
+    required this.hint,
+    required this.replaceLabel,
+    required this.removeLabel,
+    required this.loadingLabel,
+  });
+
+  final String url;
+  final bool uploading;
+  final VoidCallback onPick;
+  final VoidCallback onRemove;
+  final String addLabel;
+  final String hint;
+  final String replaceLabel;
+  final String removeLabel;
+  final String loadingLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(20);
+    final hasPhoto = url.isNotEmpty;
+
+    return ClipRRect(
+      borderRadius: radius,
+      child: Material(
+        color: EkbFormColors.fill,
+        // The photo keeps a 4:3 frame; the empty prompt only has a minimum
+        // height and grows with large system text instead of overflowing.
+        child: hasPhoto
+            ? AspectRatio(aspectRatio: 4 / 3, child: _photo())
+            : _empty(),
+      ),
+    );
+  }
+
+  Widget _empty() {
+    return InkWell(
+      onTap: uploading ? null : onPick,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 200),
+        padding: const EdgeInsets.all(20),
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
               alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+              ),
+              child: uploading
+                  ? const SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.6,
+                        valueColor:
+                            AlwaysStoppedAnimation(EkbFormColors.accent),
+                      ),
+                    )
+                  : const Icon(
+                      Icons.add_a_photo_outlined,
+                      color: EkbFormColors.accent,
+                      size: 28,
+                    ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              uploading ? loadingLabel : addLabel,
+              textAlign: TextAlign.center,
+              style: ekbText(17, weight: FontWeight.w600),
+            ),
+            if (!uploading) ...[
+              const SizedBox(height: 4),
+              Text(
+                hint,
+                textAlign: TextAlign.center,
+                style: ekbText(14, color: EkbFormColors.text2),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _photo() {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        CachedNetworkImage(
+          imageUrl: url,
+          cacheManager: EkbImageCacheManager.instance,
+          fit: BoxFit.cover,
+          memCacheWidth: 1080,
+          fadeInDuration: const Duration(milliseconds: 200),
+        ),
+        // Soft shade so the controls stay readable on light photos.
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.center,
+              end: Alignment.bottomCenter,
+              colors: [Color(0x00000000), Color(0x59000000)],
+            ),
+          ),
+        ),
+        if (uploading)
+          const ColoredBox(
+            color: Color(0x66000000),
+            child: Center(
+              child: CircularProgressIndicator(
+                valueColor: AlwaysStoppedAnimation(Colors.white),
+              ),
+            ),
+          )
+        else
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 12,
+            child: Row(
               children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: IconButton(
-                    onPressed: () => context.pop(),
-                    icon: const Icon(
-                      Icons.arrow_back_rounded,
-                      color: Colors.white,
-                    ),
-                    iconSize: 24,
-                    splashRadius: 22,
-                  ),
+                _PhotoAction(
+                  icon: Icons.photo_library_outlined,
+                  label: replaceLabel,
+                  onTap: onPick,
                 ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 48),
-                  child: Text(
-                    FFLocalizations.of(context).getText(
-                      _isEditing
-                          ? 'editlst01' /* Редактировать объявление */
-                          : 'ucddso9j' /* заполните страницу */,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.inter(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
+                const Spacer(),
+                _PhotoAction(
+                  icon: Icons.delete_outline_rounded,
+                  tooltip: removeLabel,
+                  onTap: onRemove,
                 ),
               ],
             ),
           ),
+      ],
+    );
+  }
+}
+
+class _PhotoAction extends StatelessWidget {
+  const _PhotoAction({
+    required this.icon,
+    required this.onTap,
+    this.label,
+    this.tooltip,
+  });
+
+  final IconData icon;
+  final VoidCallback onTap;
+  final String? label;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = Material(
+      color: const Color(0xCC111111),
+      shape: const StadiumBorder(),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: label == null ? 11 : 14,
+            vertical: 10,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: Colors.white, size: 20),
+              if (label != null) ...[
+                const SizedBox(width: 6),
+                Text(
+                  label!,
+                  style: ekbText(
+                    15,
+                    weight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
+    );
+    return tooltip == null ? button : Tooltip(message: tooltip, child: button);
+  }
+}
+
+/// Digits only, grouped by thousands: «12500» → «12 500».
+class _PriceInputFormatter extends TextInputFormatter {
+  static const _maxDigits = 10;
+
+  static String format(String digits) {
+    final b = StringBuffer();
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) b.write(' ');
+      b.write(digits[i]);
+    }
+    return b.toString();
+  }
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    var digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    digits = digits.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    if (digits.length > _maxDigits) return oldValue;
+
+    // Keep the caret after the same digit it was after.
+    final caret = newValue.selection.end.clamp(0, newValue.text.length);
+    final digitsBefore =
+        newValue.text.substring(0, caret).replaceAll(RegExp(r'\D'), '').length;
+    final formatted = format(digits);
+    var offset = 0;
+    var seen = 0;
+    while (offset < formatted.length && seen < digitsBefore) {
+      if (formatted[offset] != ' ') seen++;
+      offset++;
+    }
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: offset),
     );
   }
 }

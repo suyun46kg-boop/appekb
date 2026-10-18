@@ -182,7 +182,7 @@ class _MylistingWidgetState extends State<MylistingWidget> {
         overflow: TextOverflow.ellipsis,
         style: GoogleFonts.inter(
           color: color,
-          fontSize: 10,
+          fontSize: 11,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -266,7 +266,7 @@ class _MylistingWidgetState extends State<MylistingWidget> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '${valueOrDefault<String>(listing.price?.toStringAsFixed(0), '0')} р',
+                            formatListingPriceLabel(context, listing.price),
                             style: GoogleFonts.inter(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
@@ -334,7 +334,7 @@ class _MylistingWidgetState extends State<MylistingWidget> {
               const SizedBox(width: 12),
               Text(
                 FFLocalizations.of(context).getText(
-                  'wmxh68pv' /* маи обявдении */,
+                  'wmxh68pv' /* Мои объявления */,
                 ),
                 style: GoogleFonts.inter(
                   fontSize: 18,

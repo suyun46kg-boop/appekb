@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '/auth/auth_feedback.dart';
 import '/auth/auth_manager.dart';
 import '/backend/supabase/supabase.dart';
 import '/dbdd/dbdd_widget.dart';
@@ -218,12 +219,6 @@ class SupabaseAuthManager extends AuthManager with EmailSignInManager {
 
   void _showAuthError(BuildContext context, String key) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(FFLocalizations.of(context).getText(key)),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    showAuthSnack(context, FFLocalizations.of(context).getText(key));
   }
 }

@@ -64,6 +64,7 @@ class _DbddWidgetState extends State<DbddWidget> {
   Timer? _carouselTimer;
   int? _carouselSlideCount;
   late final Future<List<CaruselRow>> _carouselFuture;
+  Map<int, int> _categoryCounts = const {};
 
   static const _bg = Colors.white;
   static const _blue = EkbTypography.brandBlue;
@@ -136,7 +137,58 @@ class _DbddWidgetState extends State<DbddWidget> {
     super.initState();
     _model = createModel(context, () => DbddModel());
     _carouselFuture = CaruselTable().queryRows(queryFn: (q) => q);
+    _loadCategoryCounts();
   }
+
+  /// Считает объявления для плиток главного экрана — с подкатегориями,
+  /// как лента категории (см. buildCategoryIdFilter).
+  Future<void> _loadCategoryCounts() async {
+    final rootIds = _categories.map((c) => c.catId).toList();
+    try {
+      final subs = await CategoriesTable().queryRows(
+        queryFn: (q) => q.inFilter('parent_id1', rootIds),
+      );
+      final childIds = <int, List<int>>{};
+      for (final sub in subs) {
+        final parent = sub.parentId1;
+        if (parent != null) {
+          (childIds[parent] ??= []).add(sub.id1);
+        }
+      }
+
+      final entries = await Future.wait(rootIds.map((rootId) async {
+        try {
+          final res = await SupaFlow.client
+              .from('listings')
+              .select('id')
+              .filter(
+                'category_id',
+                'in',
+                '(${{rootId, ...?childIds[rootId]}.join(',')})',
+              )
+              .limit(1)
+              .count(CountOption.exact);
+          return MapEntry(rootId, res.count);
+        } catch (e) {
+          debugPrint('category count $rootId failed: $e');
+          return null;
+        }
+      }));
+
+      if (!mounted) return;
+      setState(() {
+        _categoryCounts = {
+          for (final e in entries)
+            if (e != null) e.key: e.value,
+        };
+      });
+    } catch (e) {
+      // Без счётчиков плитки просто остаются без цифр.
+      debugPrint('category counts failed: $e');
+    }
+  }
+
+  static String _formatCount(int count) => count > 99 ? '99+' : '$count';
 
   @override
   void dispose() {
@@ -466,7 +518,8 @@ class _DbddWidgetState extends State<DbddWidget> {
     const tileRadius = 12.0;
     const iconSize = 77.0;
     final radius = BorderRadius.circular(tileRadius);
-    return ClipRRect(
+    final count = _categoryCounts[cat.catId];
+    final tile = ClipRRect(
       borderRadius: radius,
       child: Material(
         color: tileBg,
@@ -519,6 +572,48 @@ class _DbddWidgetState extends State<DbddWidget> {
             ),
           ),
         ),
+      ),
+    );
+    if (count == null || count <= 0) return tile;
+
+    // Обрезаем по скруглению плитки, чтобы бейдж в углу не торчал.
+    return ClipRRect(
+      borderRadius: radius,
+      child: Stack(
+        children: [
+          Positioned.fill(child: tile),
+          Positioned(
+            left: 1,
+            bottom: 1,
+            child: IgnorePointer(
+              child: Transform.scale(
+                scale: 0.95,
+                alignment: Alignment.bottomLeft,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.4),
+                    // Как у плитки (12): скругление справа сверху и слева снизу.
+                    borderRadius: const BorderRadius.only(
+                      topRight: Radius.circular(tileRadius),
+                      bottomLeft: Radius.circular(tileRadius),
+                    ),
+                    border: Border.all(color: Colors.white, width: 0.75),
+                  ),
+                  child: Text(
+                    _formatCount(count),
+                    style: EkbTypography.inter(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

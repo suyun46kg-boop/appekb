@@ -292,7 +292,10 @@ bool validateFileFormat(String filePath, BuildContext context) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
-      content: Text('Неверный формат файла: $filePath'),
+      content: Text(FFLocalizations.of(context).getVariableText(
+        ruText: 'Неверный формат файла',
+        kyText: 'Файлдын форматы туура эмес',
+      )),
     ));
   return false;
 }

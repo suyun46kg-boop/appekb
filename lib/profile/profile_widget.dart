@@ -482,7 +482,7 @@ class _ProfileWidgetState extends State<ProfileWidget> {
                                 iconColor: _blue,
                                 iconBg: const Color(0xFFEEF3FF),
                                 title: FFLocalizations.of(context).getText(
-                                  'kiy9k1h8' /* маи обиявлении */,
+                                  'kiy9k1h8' /* Мои объявления */,
                                 ),
                                 onTap: () {
                                   if (currentUserUid.isEmpty) {

@@ -17,9 +17,9 @@
 |---------|------|--------|-------------|-------|
 | Заголовок экрана | 28 px | 700 Bold | 34 px | `#111827` |
 | Заголовок раздела | 22 px | 700 Bold | 28 px | `#111827` |
-| Название объявления | 16 px | 600 SemiBold | 22 px | `#111827` |
+| Название объявления | 15 px | 550 (variable) | 20 px | `#111827` |
 | Описание | 14 px | 400 Regular | 20 px | `#6B7280` |
-| Цена | 20 px | 700 Bold | 24 px | `#111827` |
+| Цена | 16 px | 700 Bold | 20 px | `#5B6370` |
 | Дата / Город | 13 px | 500 Medium | 18 px | `#9CA3AF` |
 | Категории | 14 px | 500 Medium | 18 px | `#111827` |
 | Поиск | 16 px | 400 Regular | 20 px | `#111827` |
@@ -38,13 +38,13 @@
 
 | Элемент | Size | Weight | Color |
 |---------|------|--------|-------|
-| Название | 16 px | 600 | `#111827` |
+| Название | 15 px | 550 | `#111827` |
 | Описание | 14 px | 400 | `#6B7280` |
-| Цена | 20 px | 700 | `#111827` |
+| Цена | 16 px | 700 | `#5B6370` |
 | Дата и город | 13 px | 500 | `#9CA3AF` |
 
 ## Приёмы хороших приложений
-1. **Цена крупнее названия** ~ на 20–25% (20 vs 16).
+1. **Цена выделяется жирностью** (700 против 550 у названия), а не размером: 16 vs 15.
 2. **Описание светлее** — не конкурирует с названием.
 3. **Обрезка:** название max 2 строки, описание max 2 строки.
 4. **Один шрифт** во всём приложении.
@@ -62,9 +62,9 @@ static const Color brandBlue     = Color(0xFF1A56DB);
 // Styles (GoogleFonts.inter)
 screenTitle  → 28 / w700 / h34 / textPrimary
 sectionTitle → 22 / w700 / h28 / textPrimary
-listingTitle → 16 / w600 / h22 / textPrimary   · maxLines: 2
+listingTitle → 15 / w550 (InterVariable) / h20 / textPrimary   · maxLines: 2
 listingDesc  → 14 / w400 / h20 / textSecondary · maxLines: 2
-price        → 20 / w700 / h24 / textPrimary
+price        → 16 / w700 / h20 / #5B6370
 meta         → 13 / w500 / h18 / textMuted     // дата, город
 category     → 14 / w500 / h18 / textPrimary
 search       → 16 / w400 / h20 / textPrimary

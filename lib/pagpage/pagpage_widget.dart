@@ -207,10 +207,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
   void _shareListing(ListingsRow listing, [BuildContext? buttonContext]) {
     final title = valueOrDefault<String>(
         listing.title, FFLocalizations.of(context).getText('c5j5d6pi'));
-    final price = valueOrDefault<String>(
-      listing.price?.toStringAsFixed(0),
-      '0',
-    );
+    final price = formatListingPriceLabel(context, listing.price);
 
     Rect? originRect;
     final targetContext = buttonContext ?? context;
@@ -233,7 +230,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
     try {
       SharePlus.instance.share(
         ShareParams(
-          text: '$title — $price р\n${listing.description ?? ''}'.trim(),
+          text: '$title — $price\n${listing.description ?? ''}'.trim(),
           sharePositionOrigin: originRect,
         ),
       );
@@ -1292,33 +1289,14 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                               ),
                             ),
                             const SizedBox(height: 12),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.baseline,
-                              textBaseline: TextBaseline.alphabetic,
-                              children: [
-                                Text(
-                                  valueOrDefault<String>(
-                                    listing.price?.toStringAsFixed(0),
-                                    '0',
-                                  ),
-                                  style: GoogleFonts.inter(
-                                    fontSize: 32,
-                                    fontWeight: FontWeight.w800,
-                                    color: _blue,
-                                    letterSpacing: -0.3,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  FFLocalizations.of(context)
-                                      .getText('gf7pmm28' /* р */),
-                                  style: GoogleFonts.inter(
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w800,
-                                    color: _blue,
-                                  ),
-                                ),
-                              ],
+                            Text(
+                              formatListingPriceLabel(context, listing.price),
+                              style: GoogleFonts.inter(
+                                fontSize: 32,
+                                fontWeight: FontWeight.w800,
+                                color: _blue,
+                                letterSpacing: -0.3,
+                              ),
                             ),
                           ],
                         ),
@@ -1327,7 +1305,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                           children: [
                             _sectionTitle(
                               FFLocalizations.of(context)
-                                  .getText('auncdw0p' /* информации */),
+                                  .getText('auncdw0p' /* Информация */),
                             ),
                             const Divider(height: 20, color: _border),
                             _infoRow(
@@ -1378,7 +1356,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                 children: [
                   _sectionTitle(
                     FFLocalizations.of(context)
-                        .getText('9vvhfb6t' /* описании */),
+                        .getText('9vvhfb6t' /* Описание */),
                   ),
                   const Divider(height: 20, color: _border),
                   Text(
@@ -1486,7 +1464,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        '${valueOrDefault<String>(listing.price?.toStringAsFixed(0), '0')} ${FFLocalizations.of(context).getText('gf7pmm28' /* р */)}',
+                        formatListingPriceLabel(context, listing.price),
                         style: GoogleFonts.inter(
                           fontSize: 28,
                           fontWeight: FontWeight.w800,

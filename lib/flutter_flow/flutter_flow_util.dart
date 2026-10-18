@@ -32,6 +32,67 @@ export 'nav/nav.dart';
 T valueOrDefault<T>(T? value, T defaultValue) =>
     (value is String && value.isEmpty) || value == null ? defaultValue : value;
 
+/// Price 0 / null means "negotiable" (договорная).
+bool isNegotiatedPrice(num? price) => price == null || price <= 0;
+
+bool isNegotiatedPriceText(String? priceText) {
+  if (priceText == null || priceText.trim().isEmpty) return true;
+  final parsed = num.tryParse(priceText.trim().replaceAll(',', '.'));
+  if (parsed == null) return false;
+  return parsed <= 0;
+}
+
+/// "150000" -> "150 000" (non-breaking spaces, so the price never wraps).
+String _groupPriceDigits(num value) {
+  final whole = value == value.roundToDouble();
+  final text = whole ? value.toStringAsFixed(0) : value.toStringAsFixed(2);
+  final parts = text.split('.');
+  final grouped = parts[0].replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+    (_) => ' ',
+  );
+  return parts.length > 1 ? '$grouped,${parts[1]}' : grouped;
+}
+
+String _priceWithCurrency(BuildContext context, String amount) =>
+    '$amount ${FFLocalizations.of(context).getText('gf7pmm28')}';
+
+String formatListingPriceLabel(BuildContext context, num? price) {
+  if (isNegotiatedPrice(price)) {
+    return FFLocalizations.of(context).getText('priceneg');
+  }
+  return _priceWithCurrency(context, _groupPriceDigits(price!));
+}
+
+String formatListingPriceLabelFromText(BuildContext context, String? priceText) {
+  if (isNegotiatedPriceText(priceText)) {
+    return FFLocalizations.of(context).getText('priceneg');
+  }
+  final raw = priceText!.trim();
+  final parsed = num.tryParse(raw.replaceAll(',', '.'));
+  return _priceWithCurrency(
+      context, parsed != null ? _groupPriceDigits(parsed) : raw);
+}
+
+/// Short publication date for listing cards: "Сегодня", "Вчера", "3 дн.", "12.10".
+String formatListingShortDate(BuildContext context, DateTime? date) {
+  if (date == null) return '';
+  final loc = FFLocalizations.of(context);
+  final now = DateTime.now();
+  final local = date.toLocal();
+  final days = DateTime(now.year, now.month, now.day)
+      .difference(DateTime(local.year, local.month, local.day))
+      .inDays;
+  if (days <= 0) return loc.getVariableText(ruText: 'Сегодня', kyText: 'Бүгүн');
+  if (days == 1) return loc.getVariableText(ruText: 'Вчера', kyText: 'Кечээ');
+  if (days < 7) {
+    return loc.getVariableText(ruText: '$days дн.', kyText: '$days күн');
+  }
+  final dd = local.day.toString().padLeft(2, '0');
+  final mm = local.month.toString().padLeft(2, '0');
+  return local.year == now.year ? '$dd.$mm' : '$dd.$mm.${local.year % 100}';
+}
+
 void _setTimeagoLocales() {
   timeago.setLocaleMessages('ru', timeago.RuMessages());
   timeago.setLocaleMessages('ru_short', timeago.RuShortMessages());

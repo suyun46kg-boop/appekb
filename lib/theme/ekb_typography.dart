@@ -45,13 +45,18 @@ abstract final class EkbTypography {
         letterSpacing: -0.015 * 22,
       );
 
-  /// 16 / 600 / 22 — название объявления (max 2 lines)
-  static TextStyle get listingTitle => inter(
-        fontSize: 16,
-        fontWeight: FontWeight.w600,
-        height: 22 / 16,
-        color: textPrimary,
-      );
+  /// 15 / 550 / 20 — название объявления (max 2 lines); lighter than the
+  /// price so the price stays the strongest line on the card.
+  /// 550 needs the variable font: static Inter only has 500 and 600.
+  static const TextStyle listingTitle = TextStyle(
+    fontFamily: 'InterVariable',
+    fontSize: 15,
+    fontWeight: FontWeight(550),
+    fontVariations: [FontVariation('wght', 550)],
+    height: 20 / 15,
+    color: textPrimary,
+    letterSpacing: -0.1,
+  );
 
   /// 14 / 400 / 20 — описание (max 2 lines)
   static TextStyle get listingDesc => inter(
@@ -61,13 +66,13 @@ abstract final class EkbTypography {
         color: textSecondary,
       );
 
-  /// 18 / 700 / 22 — цена
+  /// 16 / 700 / 20 — цена; stands out by weight, not size.
   static TextStyle get price => inter(
-        fontSize: 18,
+        fontSize: 16,
         fontWeight: FontWeight.w700,
-        height: 22 / 18,
-        color: const Color(0xFF4B5563),
-        letterSpacing: -0.3,
+        height: 20 / 16,
+        color: const Color(0xFF5B6370),
+        letterSpacing: -0.2,
       );
 
   /// 13 / 500 / 18 — дата / город

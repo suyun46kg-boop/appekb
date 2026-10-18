@@ -10,6 +10,30 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+/// Sellers often start the description by repeating the title
+/// ("iPhone 13" / "iPhone 13, 128 ГБ, синий"). Returns the description
+/// without that repeat ("128 ГБ, синий"), or '' if nothing else is left.
+String stripTitleFromDescription(String title, String description) {
+  final words = title
+      .trim()
+      .replaceAll(RegExp(r'[\p{P}\s]+$', unicode: true), '')
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .map(RegExp.escape)
+      .toList();
+  if (words.isEmpty) return description.trim();
+  final repeat = RegExp(
+    '^\\s*${words.join(r'\s+')}(?![\\p{L}\\p{N}])[\\p{P}\\s]*',
+    caseSensitive: false,
+    unicode: true,
+  );
+  final match = repeat.firstMatch(description);
+  if (match == null) return description.trim();
+  final rest = description.substring(match.end).trim();
+  if (rest.isEmpty) return '';
+  return rest[0].toUpperCase() + rest.substring(1);
+}
+
 /// Product card matching the home screen (`dbdd`) design.
 class EkbListingCard extends StatefulWidget {
   const EkbListingCard({
@@ -111,6 +135,14 @@ class _EkbListingCardState extends State<EkbListingCard> {
 
   @override
   Widget build(BuildContext context) {
+    // The card has a fixed height; beyond 1.3x the title and price can't fit.
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: _buildCard(context),
+    );
+  }
+
+  Widget _buildCard(BuildContext context) {
     return InkWell(
       onTap: () {
         context.pushNamed(
@@ -152,56 +184,104 @@ class _EkbListingCardState extends State<EkbListingCard> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    valueOrDefault<String>(
-                      widget.title,
-                      FFLocalizations.of(context).getText('srchttl1'),
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: EkbTypography.listingTitle,
-                  ),
-                  if (widget.showDescription) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      valueOrDefault<String>(
-                        widget.description,
-                        FFLocalizations.of(context).getText('srchdes1'),
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: EkbTypography.listingDesc,
-                    ),
-                  ],
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          valueOrDefault<String>(widget.priceText, '0'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: EkbTypography.price,
-                        ),
-                      ),
-                      Text(
-                        FFLocalizations.of(context).getText('gf7pmm28' /* р */),
-                        style: EkbTypography.price,
-                      ),
-                    ],
-                  ),
-                ],
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                child: LayoutBuilder(builder: _buildText),
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  /// The grid fixes the card height, so the description gets only the lines
+  /// left after the title and price (2, 1 or none) instead of overflowing.
+  Widget _buildText(BuildContext context, BoxConstraints constraints) {
+    const gap = 4.0;
+    const dateGap = 8.0;
+    final title = valueOrDefault<String>(
+      widget.title?.trim(),
+      FFLocalizations.of(context).getText('srchttl1'),
+    );
+    final description =
+        stripTitleFromDescription(title, widget.description ?? '');
+    final price = formatListingPriceLabelFromText(context, widget.priceText);
+    final date = formatListingShortDate(context, widget.publishedAt);
+
+    final textScaler = MediaQuery.textScalerOf(context);
+    final textDirection = Directionality.of(context);
+    Size measure(String text, TextStyle style,
+        {int maxLines = 1, double maxWidth = double.infinity}) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        maxLines: maxLines,
+        ellipsis: '…',
+        textDirection: textDirection,
+        textScaler: textScaler,
+      )..layout(maxWidth: maxWidth);
+      final size = painter.size;
+      painter.dispose();
+      return size;
+    }
+
+    final width = constraints.maxWidth;
+    final titleHeight = measure(title, EkbTypography.listingTitle,
+            maxLines: 2, maxWidth: width)
+        .height;
+    final priceSize = measure(price, EkbTypography.price);
+    final showDate = date.isNotEmpty &&
+        priceSize.width + dateGap + measure(date, EkbTypography.meta).width <=
+            width;
+
+    var descLines = 0;
+    if (widget.showDescription && description.isNotEmpty) {
+      final lineHeight = measure('А', EkbTypography.listingDesc).height;
+      final free =
+          constraints.maxHeight - titleHeight - priceSize.height - gap * 2;
+      descLines = (free / lineHeight).floor().clamp(0, 2);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: EkbTypography.listingTitle,
+        ),
+        if (descLines > 0) ...[
+          const SizedBox(height: gap),
+          Text(
+            description,
+            maxLines: descLines,
+            overflow: TextOverflow.ellipsis,
+            style: EkbTypography.listingDesc,
+          ),
+        ],
+        const Spacer(),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Flexible(
+              child: Text(
+                price,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: EkbTypography.price,
+              ),
+            ),
+            if (showDate) ...[
+              const SizedBox(width: dateGap),
+              Text(date, maxLines: 1, style: EkbTypography.meta),
+            ],
+          ],
+        ),
+      ],
     );
   }
 }
