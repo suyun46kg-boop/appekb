@@ -6,7 +6,6 @@ import '/backend/supabase/supabase.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:infinite_scroll_pagination/infinite_scroll_pagination.dart';
 import '/services/category_subscriptions.dart';
@@ -397,7 +396,8 @@ class _TovarypocategoyWidgetState extends State<TovarypocategoyWidget> {
                               categoryId: categoryFilter,
                             ),
                           ),
-                          gridDelegate: EkbBreakpoints.listingGridDelegate(),
+                          gridDelegate: EkbBreakpoints.listingGridDelegate(
+                            mainAxisExtent: EkbListingCard.gridExtent(context)),
                           builderDelegate: PagedChildBuilderDelegate<dynamic>(
                             firstPageProgressIndicatorBuilder: (_) =>
                                 const _ListingSkeletonGrid(),
@@ -477,7 +477,7 @@ class _ListingSkeletonGrid extends StatelessWidget {
             children: [
               for (int c = 0; c < cols; c++) ...[
                 if (c > 0) const SizedBox(width: 12.0),
-                const Expanded(child: _ListingSkeletonCard()),
+                const Expanded(child: EkbListingCardSkeleton()),
               ],
             ],
           ),
@@ -487,71 +487,3 @@ class _ListingSkeletonGrid extends StatelessWidget {
   }
 }
 
-class _ListingSkeletonCard extends StatelessWidget {
-  const _ListingSkeletonCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(5),
-        boxShadow: EkbListingCard.cardShadows,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _ShimmerBox(
-            width: double.infinity,
-            height: 125,
-            borderRadius: BorderRadius.zero,
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(12, 10, 12, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _ShimmerBox(width: double.infinity, height: 13),
-                SizedBox(height: 8),
-                _ShimmerBox(width: double.infinity, height: 11),
-                SizedBox(height: 8),
-                _ShimmerBox(width: 80, height: 16),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ShimmerBox extends StatelessWidget {
-  const _ShimmerBox({
-    required this.width,
-    required this.height,
-    this.borderRadius = const BorderRadius.all(Radius.circular(6)),
-  });
-
-  final double width;
-  final double height;
-  final BorderRadius borderRadius;
-
-  static const _base = Color(0xFFE7ECF5);
-  static const _highlight = Color(0xFFF6F8FC);
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: _base,
-        borderRadius: borderRadius,
-      ),
-    ).animate(onPlay: (c) => c.repeat()).shimmer(
-          duration: 1200.ms,
-          color: _highlight,
-        );
-  }
-}

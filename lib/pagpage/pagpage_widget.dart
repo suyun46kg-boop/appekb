@@ -1089,6 +1089,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
           itemCount: items.length,
           gridDelegate: EkbBreakpoints.listingGridDelegate(
             maxCrossAxisExtent: 220.0,
+            mainAxisExtent: EkbListingCard.gridExtent(context),
           ),
           itemBuilder: (context, index) =>
               EkbListingCard.fromListingsRow(items[index]),

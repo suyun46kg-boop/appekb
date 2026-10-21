@@ -583,31 +583,26 @@ class _DbddWidgetState extends State<DbddWidget> {
         children: [
           Positioned.fill(child: tile),
           Positioned(
-            left: 1,
-            bottom: 1,
+            left: 0,
+            bottom: 0,
             child: IgnorePointer(
-              child: Transform.scale(
-                scale: 0.95,
-                alignment: Alignment.bottomLeft,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.4),
-                    // Как у плитки (12): скругление справа сверху и слева снизу.
-                    borderRadius: const BorderRadius.only(
-                      topRight: Radius.circular(tileRadius),
-                      bottomLeft: Radius.circular(tileRadius),
-                    ),
-                    border: Border.all(color: Colors.white, width: 0.75),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  // Как у плитки (12): скругление справа сверху и слева снизу.
+                  borderRadius: const BorderRadius.only(
+                    topRight: Radius.circular(tileRadius),
+                    bottomLeft: Radius.circular(tileRadius),
                   ),
-                  child: Text(
-                    _formatCount(count),
-                    style: EkbTypography.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
+                ),
+                child: Text(
+                  _formatCount(count),
+                  style: EkbTypography.inter(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                      color: const Color(0xFF0B3A6E),
                   ),
                 ),
               ),
@@ -994,7 +989,8 @@ class _DbddWidgetState extends State<DbddWidget> {
                             ),
                           ),
                         ),
-                        gridDelegate: EkbBreakpoints.listingGridDelegate(),
+                        gridDelegate: EkbBreakpoints.listingGridDelegate(
+                            mainAxisExtent: EkbListingCard.gridExtent(context)),
                         builderDelegate: PagedChildBuilderDelegate<dynamic>(
                           firstPageProgressIndicatorBuilder: (_) =>
                               const _ListingSkeletonGrid(),
@@ -1057,53 +1053,12 @@ class _ListingSkeletonGrid extends StatelessWidget {
             children: [
               for (int c = 0; c < cols; c++) ...[
                 if (c > 0) const SizedBox(width: 12.0),
-                const Expanded(child: _ListingSkeletonCard()),
+                const Expanded(child: EkbListingCardSkeleton()),
               ],
             ],
           ),
         ],
       ],
-    );
-  }
-}
-
-class _ListingSkeletonCard extends StatelessWidget {
-  const _ListingSkeletonCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(5),
-        boxShadow: EkbListingCard.cardShadows,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ShimmerBox(
-            width: double.infinity,
-            height: 125,
-            borderRadius: BorderRadius.zero,
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(12, 10, 12, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ShimmerBox(width: double.infinity, height: 22),
-                SizedBox(height: 8),
-                ShimmerBox(width: double.infinity, height: 20),
-                SizedBox(height: 8),
-                ShimmerBox(width: 96, height: 24),
-                SizedBox(height: 6),
-                ShimmerBox(width: 120, height: 18),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

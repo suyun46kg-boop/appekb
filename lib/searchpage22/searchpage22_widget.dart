@@ -625,7 +625,8 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
               pagingController: _pagingController,
               cacheExtent: 600,
               padding: EdgeInsets.fromLTRB(hPad, 8.0, hPad, 40.0),
-              gridDelegate: EkbBreakpoints.listingGridDelegate(),
+              gridDelegate: EkbBreakpoints.listingGridDelegate(
+                            mainAxisExtent: EkbListingCard.gridExtent(context)),
               showNewPageProgressIndicatorAsGridChild: false,
               builderDelegate: PagedChildBuilderDelegate<ListingsRow>(
                 itemBuilder: (context, item, index) =>
@@ -1696,12 +1697,10 @@ class _ShimmerBox extends StatelessWidget {
   const _ShimmerBox({
     required this.width,
     required this.height,
-    this.borderRadius = const BorderRadius.all(Radius.circular(8.0)),
   });
 
   final double width;
   final double height;
-  final BorderRadius borderRadius;
 
   static const Color _base = Color(0xFFE2E8F0);
   static const Color _highlight = Color(0xFFF6F8FC);
@@ -1711,9 +1710,9 @@ class _ShimmerBox extends StatelessWidget {
     return Container(
       width: width,
       height: height,
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         color: _base,
-        borderRadius: borderRadius,
+        borderRadius: BorderRadius.all(Radius.circular(8.0)),
       ),
     ).animate(onPlay: (controller) => controller.repeat()).shimmer(
           duration: 1200.ms,
@@ -1783,7 +1782,7 @@ class _SkeletonGrid extends StatelessWidget {
             children: [
               for (int c = 0; c < cols; c++) ...[
                 if (c > 0) const SizedBox(width: 12.0),
-                const Expanded(child: _SkeletonCard()),
+                const Expanded(child: EkbListingCardSkeleton()),
               ],
             ],
           ),
@@ -1793,41 +1792,3 @@ class _SkeletonGrid extends StatelessWidget {
   }
 }
 
-class _SkeletonCard extends StatelessWidget {
-  const _SkeletonCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(5.0),
-        boxShadow: EkbListingCard.cardShadows,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _ShimmerBox(
-            width: double.infinity,
-            height: 125.0,
-            borderRadius: BorderRadius.zero,
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(12.0, 12.0, 12.0, 11.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _ShimmerBox(width: double.infinity, height: 12.0),
-                SizedBox(height: 8.0),
-                _ShimmerBox(width: 90.0, height: 12.0),
-                SizedBox(height: 14.0),
-                _ShimmerBox(width: 64.0, height: 16.0),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

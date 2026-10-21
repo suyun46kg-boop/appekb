@@ -45,12 +45,14 @@ abstract final class EkbBreakpoints {
     double crossAxisSpacing = 12.0,
     double mainAxisSpacing = 12.0,
     double childAspectRatio = 0.66,
+    double? mainAxisExtent,
   }) {
     return SliverGridDelegateWithMaxCrossAxisExtent(
       maxCrossAxisExtent: maxCrossAxisExtent,
       crossAxisSpacing: crossAxisSpacing,
       mainAxisSpacing: mainAxisSpacing,
       childAspectRatio: childAspectRatio,
+      mainAxisExtent: mainAxisExtent,
     );
   }
 }

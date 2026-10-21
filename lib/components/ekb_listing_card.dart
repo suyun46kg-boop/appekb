@@ -1,4 +1,5 @@
 import '/components/ekb_no_photo.dart';
+import '/components/ekb_generated_cover.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/services/ekb_image_cache.dart';
@@ -78,9 +79,24 @@ class EkbListingCard extends StatefulWidget {
     );
   }
 
-  static const double gridAspectRatio = 0.66;
   static const double imageHeight = 125;
   static const double gridSpacing = 12;
+  static const double maxTextScale = 1.3;
+
+  /// Card height for the grid: photo + 2-line title + 2-line description +
+  /// price. Content-based, so wider screens don't get taller, emptier cards.
+  static double gridExtent(BuildContext context) {
+    final scaler =
+        MediaQuery.textScalerOf(context).clamp(maxScaleFactor: maxTextScale);
+    double line(TextStyle s) => scaler.scale(s.fontSize!) * s.height!;
+    return imageHeight +
+        20 + // vertical padding
+        line(EkbTypography.listingTitle) * 2 +
+        line(EkbTypography.listingDesc) * 2 +
+        line(EkbTypography.price) +
+        8 + // gaps between title, description and price
+        1; // rounding slack
+  }
 
   static const cardShadows = [
     BoxShadow(
@@ -133,11 +149,35 @@ class _EkbListingCardState extends State<EkbListingCard> {
     }
   }
 
+  bool _photoFailed = false;
+
+  /// No photo (or it failed to load) → [EkbGeneratedCover] shows the title.
+  bool get _hasPhoto => !_photoFailed && (widget.imageUrl?.isNotEmpty ?? false);
+
+  // errorWidget runs during build, so switch to the cover on the next frame.
+  void _onPhotoError() {
+    if (_photoFailed) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _photoFailed = true);
+    });
+  }
+
+  @override
+  void didUpdateWidget(EkbListingCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imageUrl != widget.imageUrl) _photoFailed = false;
+  }
+
+  String _title(BuildContext context) => valueOrDefault<String>(
+        widget.title?.trim(),
+        FFLocalizations.of(context).getText('srchttl1'),
+      );
+
   @override
   Widget build(BuildContext context) {
     // The card has a fixed height; beyond 1.3x the title and price can't fit.
     return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.3,
+      maxScaleFactor: EkbListingCard.maxTextScale,
       child: _buildCard(context),
     );
   }
@@ -169,16 +209,25 @@ class _EkbListingCardState extends State<EkbListingCard> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  _ListingImage(
-                    imageUrl: widget.imageUrl,
-                    categoryId: widget.categoryId,
-                  ),
+                  if (_hasPhoto)
+                    _ListingImage(
+                      imageUrl: widget.imageUrl!,
+                      categoryId: widget.categoryId,
+                      onError: _onPhotoError,
+                    )
+                  else
+                    EkbGeneratedCover(
+                      title: _title(context),
+                      description: widget.description,
+                      categoryId: widget.categoryId,
+                    ),
                   Positioned(
                     top: 6,
                     right: 6,
                     child: _FavoriteButton(
                       isFavorite: _isFavorite,
                       onTap: _toggleFavorite,
+                      onLight: !_hasPhoto,
                     ),
                   ),
                 ],
@@ -198,16 +247,20 @@ class _EkbListingCardState extends State<EkbListingCard> {
 
   /// The grid fixes the card height, so the description gets only the lines
   /// left after the title and price (2, 1 or none) instead of overflowing.
+  /// Without a photo the title is already on the cover, so it isn't repeated
+  /// and the description gets up to 4 lines.
   Widget _buildText(BuildContext context, BoxConstraints constraints) {
     const gap = 4.0;
     const dateGap = 8.0;
-    final title = valueOrDefault<String>(
-      widget.title?.trim(),
-      FFLocalizations.of(context).getText('srchttl1'),
-    );
+    final title = _title(context);
+    final showTitle = _hasPhoto;
     final description =
         stripTitleFromDescription(title, widget.description ?? '');
-    final price = formatListingPriceLabelFromText(context, widget.priceText);
+    // «Договорная» в карточке не показываем — только реальную цену.
+    final showPrice = !isNegotiatedPriceText(widget.priceText);
+    final price = showPrice
+        ? formatListingPriceLabelFromText(context, widget.priceText)
+        : '';
     final date = formatListingShortDate(context, widget.publishedAt);
 
     final textScaler = MediaQuery.textScalerOf(context);
@@ -227,33 +280,39 @@ class _EkbListingCardState extends State<EkbListingCard> {
     }
 
     final width = constraints.maxWidth;
-    final titleHeight = measure(title, EkbTypography.listingTitle,
-            maxLines: 2, maxWidth: width)
-        .height;
-    final priceSize = measure(price, EkbTypography.price);
+    final titleHeight = showTitle
+        ? measure(title, EkbTypography.listingTitle,
+                    maxLines: 2, maxWidth: width)
+                .height +
+            gap
+        : 0.0;
+    final priceSize =
+        showPrice ? measure(price, EkbTypography.price) : Size.zero;
+    final dateSize =
+        date.isEmpty ? Size.zero : measure(date, EkbTypography.meta);
     final showDate = date.isNotEmpty &&
-        priceSize.width + dateGap + measure(date, EkbTypography.meta).width <=
-            width;
+        (!showPrice || priceSize.width + dateGap + dateSize.width <= width);
+    final footerHeight = showPrice ? priceSize.height : dateSize.height;
 
     var descLines = 0;
     if (widget.showDescription && description.isNotEmpty) {
       final lineHeight = measure('А', EkbTypography.listingDesc).height;
-      final free =
-          constraints.maxHeight - titleHeight - priceSize.height - gap * 2;
-      descLines = (free / lineHeight).floor().clamp(0, 2);
+      final free = constraints.maxHeight - titleHeight - footerHeight - gap;
+      descLines = (free / lineHeight).floor().clamp(0, showTitle ? 2 : 4);
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: EkbTypography.listingTitle,
-        ),
+        if (showTitle)
+          Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: EkbTypography.listingTitle,
+          ),
         if (descLines > 0) ...[
-          const SizedBox(height: gap),
+          if (showTitle) const SizedBox(height: gap),
           Text(
             description,
             maxLines: descLines,
@@ -263,20 +322,24 @@ class _EkbListingCardState extends State<EkbListingCard> {
         ],
         const Spacer(),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          // Без цены дата остаётся справа, как у остальных карточек.
+          mainAxisAlignment: showPrice
+              ? MainAxisAlignment.spaceBetween
+              : MainAxisAlignment.end,
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
           children: [
-            Flexible(
-              child: Text(
-                price,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: EkbTypography.price,
+            if (showPrice)
+              Flexible(
+                child: Text(
+                  price,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: EkbTypography.price,
+                ),
               ),
-            ),
             if (showDate) ...[
-              const SizedBox(width: dateGap),
+              if (showPrice) const SizedBox(width: dateGap),
               Text(date, maxLines: 1, style: EkbTypography.meta),
             ],
           ],
@@ -286,14 +349,66 @@ class _EkbListingCardState extends State<EkbListingCard> {
   }
 }
 
+/// Loading placeholder with the exact size and layout of [EkbListingCard],
+/// so the grid doesn't jump when real cards arrive.
+class EkbListingCardSkeleton extends StatelessWidget {
+  const EkbListingCardSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: EkbListingCard.gridExtent(context),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(5),
+        boxShadow: EkbListingCard.cardShadows,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ShimmerBox(
+            width: double.infinity,
+            height: EkbListingCard.imageHeight,
+            borderRadius: BorderRadius.zero,
+          ),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(12, 14, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ShimmerBox(width: double.infinity, height: 12),
+                  SizedBox(height: 8),
+                  ShimmerBox(width: 100, height: 12),
+                  SizedBox(height: 12),
+                  ShimmerBox(width: double.infinity, height: 10),
+                  SizedBox(height: 10),
+                  ShimmerBox(width: 110, height: 10),
+                  Spacer(),
+                  ShimmerBox(width: 80, height: 14),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _FavoriteButton extends StatelessWidget {
   const _FavoriteButton({
     required this.isFavorite,
     required this.onTap,
+    this.onLight = false,
   });
 
   final bool isFavorite;
   final VoidCallback onTap;
+
+  /// On the light no-photo cover a white outline would be invisible.
+  final bool onLight;
 
   @override
   Widget build(BuildContext context) {
@@ -308,8 +423,10 @@ class _FavoriteButton extends StatelessWidget {
           isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
           size: 21,
           color: isFavorite
-              ? const Color(0xFFFF4D67).withValues(alpha: 0.55)
-              : Colors.white.withValues(alpha: 0.55),
+              ? const Color(0xFFFF4D67).withValues(alpha: onLight ? 0.8 : 0.55)
+              : onLight
+                  ? const Color(0xFF111827).withValues(alpha: 0.28)
+                  : Colors.white.withValues(alpha: 0.55),
         ),
       ),
     );
@@ -317,17 +434,20 @@ class _FavoriteButton extends StatelessWidget {
 }
 
 class _ListingImage extends StatelessWidget {
-  const _ListingImage({this.imageUrl, this.categoryId});
+  const _ListingImage({
+    required this.imageUrl,
+    required this.onError,
+    this.categoryId,
+  });
 
-  final String? imageUrl;
+  final String imageUrl;
   final int? categoryId;
+
+  /// Called when the photo can't be loaded, so the card can show its cover.
+  final VoidCallback onError;
 
   @override
   Widget build(BuildContext context) {
-    if (imageUrl == null || imageUrl!.isEmpty) {
-      return EkbNoPhoto(categoryId: categoryId);
-    }
-
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final screenWidth = MediaQuery.sizeOf(context).width;
     final cardWidth = (screenWidth > 900
@@ -337,7 +457,7 @@ class _ListingImage extends StatelessWidget {
     final memCacheWidth = (cardWidth * dpr).round();
 
     return CachedNetworkImage(
-      imageUrl: imageUrl!,
+      imageUrl: imageUrl,
       cacheManager: EkbImageCacheManager.instance,
       fit: BoxFit.cover,
       width: double.infinity,
@@ -349,7 +469,11 @@ class _ListingImage extends StatelessWidget {
         height: double.infinity,
         borderRadius: BorderRadius.zero,
       ),
-      errorWidget: (_, __, ___) => EkbNoPhoto(categoryId: categoryId),
+      errorWidget: (_, __, ___) {
+        onError();
+        // Shown for the one frame before the card swaps in its cover.
+        return EkbNoPhoto(categoryId: categoryId);
+      },
     );
   }
 }
