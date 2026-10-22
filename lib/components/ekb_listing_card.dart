@@ -11,29 +11,44 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Sellers often start the description by repeating the title
-/// ("iPhone 13" / "iPhone 13, 128 ГБ, синий"). Returns the description
-/// without that repeat ("128 ГБ, синий"), or '' if nothing else is left.
+final _wordPattern = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+
+String _normalizeWord(String word) => word.toLowerCase().replaceAll('ё', 'е');
+
+/// Sellers often start the description by repeating the title, sometimes
+/// with the words in a different order ("iPhone 13" / "13 iPhone, 128 ГБ").
+/// Returns the description without that repeat ("128 ГБ"), or '' if the
+/// description is nothing but the title.
 String stripTitleFromDescription(String title, String description) {
-  final words = title
-      .trim()
-      .replaceAll(RegExp(r'[\p{P}\s]+$', unicode: true), '')
-      .split(RegExp(r'\s+'))
-      .where((w) => w.isNotEmpty)
-      .map(RegExp.escape)
-      .toList();
-  if (words.isEmpty) return description.trim();
-  final repeat = RegExp(
-    '^\\s*${words.join(r'\s+')}(?![\\p{L}\\p{N}])[\\p{P}\\s]*',
-    caseSensitive: false,
-    unicode: true,
-  );
-  final match = repeat.firstMatch(description);
-  if (match == null) return description.trim();
-  final rest = description.substring(match.end).trim();
+  final titleWords = _wordPattern
+      .allMatches(title)
+      .map((m) => _normalizeWord(m[0]!))
+      .toList()
+    ..sort();
+  final descMatches = _wordPattern.allMatches(description).toList();
+  if (titleWords.isEmpty || descMatches.length < titleWords.length) {
+    return description.trim();
+  }
+  final leadingWords = descMatches
+      .take(titleWords.length)
+      .map((m) => _normalizeWord(m[0]!))
+      .toList()
+    ..sort();
+  for (var i = 0; i < titleWords.length; i++) {
+    if (titleWords[i] != leadingWords[i]) return description.trim();
+  }
+  if (descMatches.length == titleWords.length) return '';
+  // Cut right after the title, then drop the separator that followed it
+  // («, », « — », «. ») but keep an opening bracket or quote: «(новый)».
+  final rest = description
+      .substring(descMatches[titleWords.length - 1].end)
+      .replaceFirst(_separatorPattern, '');
   if (rest.isEmpty) return '';
   return rest[0].toUpperCase() + rest.substring(1);
 }
+
+final _separatorPattern =
+    RegExp(r'^[\s\p{Pd},.;:!?…/|)\]»”]+', unicode: true);
 
 /// Product card matching the home screen (`dbdd`) design.
 class EkbListingCard extends StatefulWidget {

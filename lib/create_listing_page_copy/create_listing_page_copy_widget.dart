@@ -189,15 +189,6 @@ class _CreateListingPageCopyWidgetState
     return key == null ? null : _t(key);
   }
 
-  static const _required = [
-    _Field.category,
-    _Field.title,
-    _Field.description,
-    _Field.phone,
-    _Field.city,
-  ];
-
-  int get _doneCount => _required.where((f) => _errorKey(f) == null).length;
   bool get _formValid => _Field.values.every((f) => _errorKey(f) == null);
 
   void _refresh() => safeSetState(() {});
@@ -505,18 +496,6 @@ class _CreateListingPageCopyWidgetState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _heading(),
-          const SizedBox(height: 24),
-          _PhotoCard(
-            url: _photoUrl,
-            uploading: _uploading,
-            onPick: _pickPhoto,
-            onRemove: _removePhoto,
-            addLabel: _t('cl2phadd'),
-            hint: _t('cl2phhint'),
-            replaceLabel: _t('cl2phrep'),
-            removeLabel: _t('cl2phdel'),
-            loadingLabel: _t('clloading'),
-          ),
           _section(_t('cl2sabout')),
           _ShakeBox(
             key: _categoryKey,
@@ -598,56 +577,35 @@ class _CreateListingPageCopyWidgetState
             autofillHints: const [AutofillHints.addressCity],
             errorText: _errorFor(_Field.city),
           ),
+          _section(_t('cl2sphoto')),
+          _PhotoCard(
+            url: _photoUrl,
+            uploading: _uploading,
+            onPick: _pickPhoto,
+            onRemove: _removePhoto,
+            addLabel: _t('cl2phadd'),
+            hint: _t('cl2phhint'),
+            replaceLabel: _t('cl2phrep'),
+            removeLabel: _t('cl2phdel'),
+            loadingLabel: _t('clloading'),
+          ),
         ],
       ),
     );
   }
 
   Widget _heading() {
-    final total = _required.length;
-    final done = _doneCount;
-    final complete = done == total;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          _t(_isEditing ? 'editlst01' : 'cl2title'),
-          style: ekbText(
-            28,
-            weight: FontWeight.w700,
-            height: 1.15,
-            letterSpacing: -0.6,
-          ),
-        ),
-        const SizedBox(height: 14),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(3),
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(end: done / total),
-            duration: const Duration(milliseconds: 350),
-            curve: Curves.easeOutCubic,
-            builder: (context, value, _) => LinearProgressIndicator(
-              value: value,
-              minHeight: 6,
-              backgroundColor: EkbFormColors.disabledFill,
-              valueColor: const AlwaysStoppedAnimation(
-                EkbFormColors.accent,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          complete
-              ? _t('cl2progok')
-              : _t('cl2prog')
-                  .replaceAll('{n}', '$done')
-                  .replaceAll('{m}', '$total'),
-          style: ekbText(13, color: EkbFormColors.text2),
-        ),
-      ],
+    return Text(
+      _t(_isEditing ? 'editlst01' : 'cl2title'),
+      style: ekbText(
+        28,
+        weight: FontWeight.w700,
+        height: 1.15,
+        letterSpacing: -0.6,
+      ),
     );
   }
+
 
   Widget _section(String title) {
     return Padding(

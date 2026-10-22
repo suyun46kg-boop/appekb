@@ -8,6 +8,7 @@ import '/theme/ekb_breakpoints.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'profile_model.dart';
 export 'profile_model.dart';
 
@@ -40,6 +41,27 @@ class _ProfileWidgetState extends State<ProfileWidget> {
     super.initState();
     _model = createModel(context, () => ProfileModel());
     _loadUserName();
+  }
+
+  static final _supportUri = Uri.parse('https://wa.me/79964942099');
+
+  Future<void> _openSupport() async {
+    var opened = false;
+    try {
+      opened = await launchUrl(
+        _supportUri,
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (e) {
+      debugPrint('Could not open support chat: $e');
+    }
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(FFLocalizations.of(context).getText('supporterr')),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Future<void> _loadUserName() async {
@@ -530,9 +552,7 @@ class _ProfileWidgetState extends State<ProfileWidget> {
                                 title: FFLocalizations.of(context).getText(
                                   'wrj9lx0v' /* поддержка */,
                                 ),
-                                onTap: () async {
-                                  await launchURL('https://wa.me/79089197909');
-                                },
+                                onTap: _openSupport,
                               ),
                               _menuTile(
                                 icon: Icons.privacy_tip_outlined,

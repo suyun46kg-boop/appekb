@@ -712,7 +712,7 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
     },
     'priceneg': {
       'ru': 'Договорная',
-      'ky': 'Макулдашуу боюнча',
+      'ky': 'Келишим баада',
     },
     'clerrcat': {
       'ru': 'Выберите категорию',
@@ -771,6 +771,10 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'ru': 'Контакты',
       'ky': 'Байланыш',
     },
+    'cl2sphoto': {
+      'ru': 'Фото',
+      'ky': 'Сүрөт',
+    },
     'cl2cat': {
       'ru': 'Категория',
       'ky': 'Категория',
@@ -797,7 +801,7 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
     },
     'cl2prch': {
       'ru': 'Оставьте пустым — в объявлении будет «Договорная»',
-      'ky': 'Бош калтырсаңыз, «Макулдашуу боюнча» деп көрсөтүлөт',
+      'ky': 'Бош калтырсаңыз, «Келишим баада» деп көрсөтүлөт',
     },
     'cl2phn': {
       'ru': 'Телефон',
@@ -816,8 +820,8 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'ky': 'Сүрөт кошуу',
     },
     'cl2phhint': {
-      'ru': 'Объявления с фото замечают чаще',
-      'ky': 'Сүрөтү бар жарнамалар көбүрөөк байкалат',
+      'ru': 'Необязательно, но с фото продвигаем лучше',
+      'ky': 'Милдеттүү эмес, бирок сүрөт менен жакшыраак жылдырабыз',
     },
     'cl2phrep': {
       'ru': 'Заменить',
@@ -957,6 +961,10 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
     'whatsapp1': {
       'ru': 'WhatsApp',
       'ky': 'WhatsApp',
+    },
+    'supporterr': {
+      'ru': 'Не удалось открыть WhatsApp',
+      'ky': 'WhatsApp ачылган жок',
     },
     'pgrec1': {
       'ru': 'Рекомендуем',

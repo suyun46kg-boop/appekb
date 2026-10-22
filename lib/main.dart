@@ -68,7 +68,8 @@ class MyApp extends StatefulWidget {
 }
 
 class MyAppState extends State<MyApp> with WidgetsBindingObserver {
-  Locale? _locale = FFLocalizations.getStoredLocale();
+  // Кыргызский по умолчанию, пока пользователь сам не выбрал язык.
+  Locale? _locale = FFLocalizations.getStoredLocale() ?? const Locale('ky');
 
   late AppStateNotifier _appStateNotifier;
   late GoRouter _router;
@@ -197,8 +198,8 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
       ],
       locale: _locale,
       supportedLocales: const [
-        Locale('ru'),
         Locale('ky'),
+        Locale('ru'),
       ],
       theme: ThemeData(
         brightness: Brightness.light,
