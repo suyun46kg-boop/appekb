@@ -136,8 +136,26 @@ class _DbddWidgetState extends State<DbddWidget> {
   void initState() {
     super.initState();
     _model = createModel(context, () => DbddModel());
-    _carouselFuture = CaruselTable().queryRows(queryFn: (q) => q);
+    _carouselFuture = _loadCarousel();
     _loadCategoryCounts();
+  }
+
+  /// Баннеры с повтором: первый запрос на старте может упасть (сеть ещё
+  /// не поднялась), а FutureBuilder сам не перезапрашивает.
+  Future<List<CaruselRow>> _loadCarousel() async {
+    const attempts = 3;
+    for (var i = 1; i <= attempts; i++) {
+      try {
+        final rows = await CaruselTable().queryRows(queryFn: (q) => q);
+        debugPrint('carousel loaded: ${rows.length} slides');
+        return rows;
+      } catch (e) {
+        debugPrint('carousel load failed (attempt $i/$attempts): $e');
+        if (i == attempts) rethrow;
+        await Future.delayed(Duration(seconds: 2 * i));
+      }
+    }
+    return const [];
   }
 
   /// Считает объявления для плиток главного экрана — с подкатегориями,
@@ -843,12 +861,16 @@ class _DbddWidgetState extends State<DbddWidget> {
         child: FutureBuilder<List<CaruselRow>>(
           future: _carouselFuture,
           builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              // Все попытки упали — не держим вечный скелетон.
+              return const SizedBox.shrink();
+            }
             if (!snapshot.hasData) {
               return _bannerSkeleton(bannerHeight);
             }
             final slides = snapshot.data!;
             if (slides.isEmpty) {
-              return SizedBox(height: bannerHeight);
+              return const SizedBox.shrink();
             }
 
             _model.pageViewController ??= PageController();
@@ -894,9 +916,12 @@ class _DbddWidgetState extends State<DbddWidget> {
                           fit: BoxFit.cover,
                           fadeInDuration: const Duration(milliseconds: 250),
                           placeholder: (_, __) => _bannerShimmer(),
-                          errorWidget: (_, __, ___) => Container(
-                            color: const Color(0xFF0F172A),
-                          ),
+                          errorWidget: (_, url, error) {
+                            debugPrint('carousel image failed: $url $error');
+                            return Container(
+                              color: const Color(0xFF0F172A),
+                            );
+                          },
                         ),
                       ],
                     ),
