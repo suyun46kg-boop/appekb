@@ -168,6 +168,14 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
                       'previewImg',
                       ParamType.String,
                     ),
+                    previewTitle: params.getParam(
+                      'previewTitle',
+                      ParamType.String,
+                    ),
+                    previewPrice: params.getParam(
+                      'previewPrice',
+                      ParamType.String,
+                    ),
                   ),
                 )),
         FFRoute(

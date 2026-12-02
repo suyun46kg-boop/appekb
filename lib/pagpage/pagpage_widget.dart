@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '/components/ekb_no_photo.dart';
 import '/backend/supabase/supabase.dart';
 import '/auth/supabase_auth/auth_util.dart';
@@ -24,6 +26,8 @@ class PagpageWidget extends StatefulWidget {
     super.key,
     String? idproductpage,
     this.previewImg,
+    this.previewTitle,
+    this.previewPrice,
   }) : idproductpage = idproductpage ?? '1';
 
   final String idproductpage;
@@ -31,6 +35,10 @@ class PagpageWidget extends StatefulWidget {
   /// Уменьшенное фото из карточки ленты: показываем его сразу, пока грузится
   /// объявление, — тогда фото плавно «прилетает» из карточки (Hero).
   final String? previewImg;
+
+  /// Заголовок и цена из карточки — видны сразу, пока грузится остальное.
+  final String? previewTitle;
+  final String? previewPrice;
 
   static String routeName = 'pagpage';
   static String routePath = '/pagpage';
@@ -41,7 +49,10 @@ class PagpageWidget extends StatefulWidget {
 
 class _PagpageWidgetState extends State<PagpageWidget> {
   late PagpageModel _model;
-  late final Future<ListingsRow?> _listingFuture;
+  late Future<ListingsRow?> _listingFuture;
+
+  /// Дольше не ждём: показываем «Не удалось загрузить» и «Повторить».
+  static const _loadTimeout = Duration(seconds: 15);
   late final Future<List<ListingsRow>> _recommendationsFuture;
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
@@ -152,25 +163,48 @@ class _PagpageWidgetState extends State<PagpageWidget> {
     }
   }
 
+  /// Ошибка сети или таймаут → исключение (экран «Не удалось загрузить»),
+  /// а не null (это значит «Объявление не найдено»).
   Future<ListingsRow?> _loadListing() async {
-    final rows = await ListingsTable().querySingleRow(
-      queryFn: (q) => q.eqOrNull('id', widget.idproductpage),
-    );
+    final rows = await ListingsTable()
+        .querySingleRow(
+          queryFn: (q) => q.eqOrNull('id', widget.idproductpage),
+        )
+        .timeout(_loadTimeout);
     final listing = rows.isNotEmpty ? rows.first : null;
     final hasUserName = listing?.userName?.trim().isNotEmpty ?? false;
     final userId = listing?.userId;
+    // Имя продавца — мелочь: догружаем отдельно, страницу не задерживаем.
     if (!hasUserName && userId != null && userId.isNotEmpty) {
-      final sellerRows = await UserTable().querySingleRow(
-        queryFn: (q) => q.eqOrNull('id', userId),
-      );
-      if (sellerRows.isNotEmpty) {
-        _resolvedSellerName = sellerRows.first.name;
-      }
+      unawaited(_loadSellerName(userId));
     }
     if (userId != null && userId.isNotEmpty) {
-      _sellerBlocked = await ModerationService.isUserBlocked(userId);
+      try {
+        _sellerBlocked = await ModerationService.isUserBlocked(userId)
+            .timeout(const Duration(seconds: 5));
+      } catch (e) {
+        debugPrint('block check failed: $e');
+      }
     }
     return listing;
+  }
+
+  Future<void> _loadSellerName(String userId) async {
+    try {
+      final sellerRows = await UserTable()
+          .querySingleRow(queryFn: (q) => q.eqOrNull('id', userId))
+          .timeout(_loadTimeout);
+      if (sellerRows.isNotEmpty && mounted) {
+        setState(() => _resolvedSellerName = sellerRows.first.name);
+      }
+    } catch (e) {
+      debugPrint('seller name load failed: $e');
+    }
+  }
+
+  void _retryLoad() {
+    HapticFeedback.lightImpact();
+    setState(() => _listingFuture = _loadListing());
   }
 
   Future<void> _loadFavoriteState() async {
@@ -816,9 +850,33 @@ class _PagpageWidgetState extends State<PagpageWidget> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _shimmerBox(width: 220, height: 20),
+                if ((widget.previewTitle ?? '').trim().isNotEmpty)
+                  Text(
+                    widget.previewTitle!.trim(),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                      color: _text,
+                      height: 1.3,
+                    ),
+                  )
+                else
+                  _shimmerBox(width: 220, height: 20),
                 const SizedBox(height: 10),
-                _shimmerBox(width: 120, height: 26),
+                if ((widget.previewPrice ?? '').trim().isNotEmpty)
+                  Text(
+                    widget.previewPrice!.trim(),
+                    style: GoogleFonts.inter(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                      color: _blue,
+                      letterSpacing: -0.5,
+                    ),
+                  )
+                else
+                  _shimmerBox(width: 120, height: 26),
                 const SizedBox(height: 16),
                 _shimmerBox(width: double.infinity, height: 140),
                 const SizedBox(height: 12),
@@ -829,6 +887,67 @@ class _PagpageWidgetState extends State<PagpageWidget> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Нет связи / сервер долго не отвечает — отдельно от «не найдено».
+  Widget _loadErrorView(BuildContext context) {
+    final l10n = FFLocalizations.of(context);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.wifi_off_rounded, size: 56, color: _text3),
+            const SizedBox(height: 16),
+            Text(
+              l10n.getVariableText(
+                ruText: 'Не удалось загрузить',
+                kyText: 'Жүктөлгөн жок',
+              ),
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: _text,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              l10n.getVariableText(
+                ruText: 'Проверьте интернет и попробуйте ещё раз',
+                kyText: 'Интернетти текшерип, кайра аракет кылыңыз',
+              ),
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(fontSize: 13, color: _text3),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              height: 48,
+              child: ElevatedButton(
+                onPressed: _retryLoad,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _blue,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                ),
+                child: Text(
+                  l10n.getVariableText(ruText: 'Повторить', kyText: 'Кайталоо'),
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1601,6 +1720,18 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                   return Stack(
                     children: [
                       _loadingSkeleton(context, isTablet: isTablet),
+                      if (!isTablet)
+                        _topActionsBar(context, null)
+                      else
+                        SafeArea(child: _tabletTopBar(context, null)),
+                    ],
+                  );
+                }
+
+                if (snapshot.hasError) {
+                  return Stack(
+                    children: [
+                      _loadErrorView(context),
                       if (!isTablet)
                         _topActionsBar(context, null)
                       else

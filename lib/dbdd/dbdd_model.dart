@@ -57,6 +57,25 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
 
   static Object? _idOf(dynamic item) => item is Map ? item['id'] : item;
 
+  /// Дольше не ждём ленту: показываем «Повторить».
+  static const _feedTimeout = Duration(seconds: 15);
+
+  /// ApiManager не бросает ошибку при обрыве сети, а возвращает ответ
+  /// с кодом -1 и пустым телом — без этой проверки лента показала бы
+  /// «объявлений нет» вместо «Повторить».
+  static Future<ApiCallResponse> _fetch(
+    Function(ApiPagingParams) query,
+    ApiPagingParams marker,
+  ) async {
+    final response =
+        await (query(marker) as Future<dynamic>).timeout(_feedTimeout);
+    if (response is! ApiCallResponse || !response.succeeded) {
+      throw Exception('feed request failed: '
+          '${response is ApiCallResponse ? response.statusCode : response}');
+    }
+    return response;
+  }
+
   static List<dynamic> _itemsOf(dynamic response) =>
       (getJsonField(response.jsonBody, r'''$''') ?? []).toList() as List;
 
@@ -101,8 +120,7 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
     ApiPagingParams firstKey,
   ) async {
     try {
-      final response = await query(firstKey);
-      if (response is! ApiCallResponse || !response.succeeded) return;
+      final response = await _fetch(query, firstKey);
       final fresh = _itemsOf(response);
       final controller = gridViewPagingController2;
       if (controller == null || fresh.isEmpty) return;
@@ -144,17 +162,16 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
 
   /// «Потянуть вниз»: загружаем первую страницу заново и заменяем ленту.
   /// Пока идёт запрос, на экране остаётся то, что было.
-  Future<void> refreshFeed() async {
+  /// Возвращает false, если обновить не удалось (нет сети / таймаут).
+  Future<bool> refreshFeed() async {
     final query = gridViewApiCall2;
     final controller = gridViewPagingController2;
-    if (query == null || controller == null) return;
+    if (query == null || controller == null) return false;
     try {
-      final response = await query(ApiPagingParams(
-        nextPageNumber: 0,
-        numItems: 0,
-        lastResponse: null,
-      ));
-      if (response is! ApiCallResponse || !response.succeeded) return;
+      final response = await _fetch(
+        query,
+        ApiPagingParams(nextPageNumber: 0, numItems: 0, lastResponse: null),
+      );
       final fresh = _itemsOf(response);
       unawaited(FeedCache.save(fresh));
       _seededFromCache = 0;
@@ -168,13 +185,16 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
                 lastResponse: response,
               ),
       );
+      return true;
     } catch (e) {
       debugPrint('feed pull-to-refresh failed: $e');
+      return false;
     }
   }
 
   void gridViewGlavniapiPage2(ApiPagingParams nextPageMarker) =>
-      gridViewApiCall2!(nextPageMarker).then((gridViewGlavniapiResponse) {
+      _fetch(gridViewApiCall2!, nextPageMarker)
+          .then((gridViewGlavniapiResponse) {
         final pageItems = _itemsOf(gridViewGlavniapiResponse);
         final newNumItems = nextPageMarker.numItems + pageItems.length;
         if (nextPageMarker.numItems == 0) {

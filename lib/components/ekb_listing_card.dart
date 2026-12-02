@@ -219,10 +219,17 @@ class _EkbListingCardState extends State<EkbListingCard> {
           PagpageWidget.routeName,
           queryParameters: {
             'idproductpage': serializeParam(widget.id, ParamType.String),
-            // Для плавного перехода: страница сразу показывает это фото.
-            if (widget.hero && _hasPhoto)
+            // Страница сразу показывает фото, заголовок и цену из карточки,
+            // пока грузится остальное (и фото «перелетает» из ленты).
+            if (_hasPhoto)
               'previewImg': serializeParam(
                   ekbStorageThumbUrl(widget.imageUrl), ParamType.String),
+            'previewTitle': serializeParam(widget.title, ParamType.String),
+            if (!isNegotiatedPriceText(widget.priceText))
+              'previewPrice': serializeParam(
+                formatListingPriceLabelFromText(context, widget.priceText),
+                ParamType.String,
+              ),
           }.withoutNulls,
         );
       },

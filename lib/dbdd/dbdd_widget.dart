@@ -1016,8 +1016,23 @@ class _DbddWidgetState extends State<DbddWidget> {
                 child: RefreshIndicator(
                   color: _blue,
                   onRefresh: () async {
-                    await _model.refreshFeed();
-                    if (mounted) unawaited(_loadCategoryCounts());
+                    final ok = await _model.refreshFeed();
+                    if (!mounted) return;
+                    if (ok) {
+                      unawaited(_loadCategoryCounts());
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          behavior: SnackBarBehavior.floating,
+                          content: Text(
+                            FFLocalizations.of(context).getVariableText(
+                              ruText: 'Нет связи. Показаны сохранённые объявления',
+                              kyText: 'Байланыш жок. Сакталган жарыялар көрсөтүлдү',
+                            ),
+                          ),
+                        ),
+                      );
+                    }
                   },
                   child: CustomScrollView(
                   // Тянется вниз даже когда лента короткая — для обновления.
