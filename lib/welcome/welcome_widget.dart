@@ -86,20 +86,26 @@ class _WelcomeWidgetState extends State<WelcomeWidget>
     });
   }
 
-  Future<void> _enableNotifications() async {
+  /// «Продолжить»: если уведомления выключены — показываем системный запрос
+  /// и сразу после ответа идём дальше. Токен уходит на сервер в фоне,
+  /// поэтому кнопка не ждёт интернет.
+  Future<void> _continue() async {
     if (_requestingPermission) return;
     setState(() => _requestingPermission = true);
-    await PushNotificationService.requestPermission();
-    if (!mounted) return;
-    setState(() {
-      _requestingPermission = false;
-      _notificationPromptDone = true;
-    });
-    await _refreshNotificationState();
+    try {
+      if (_notificationsOff && !_notificationPromptDone) {
+        await PushNotificationService.requestPermission();
+        _notificationPromptDone = true;
+      }
+    } finally {
+      if (mounted) setState(() => _requestingPermission = false);
+    }
+    await _finish();
   }
 
-  Future<void> _finish({required bool save}) async {
-    if (save && _picked.isNotEmpty) {
+  /// «Пропустить» тоже сохраняет то, что уже отмечено.
+  Future<void> _finish() async {
+    if (_picked.isNotEmpty) {
       await CategorySubscriptions.save(_picked);
     }
     await _openHome();
@@ -589,7 +595,7 @@ class _WelcomeWidgetState extends State<WelcomeWidget>
                       _stepDot(true),
                       const Spacer(),
                       TextButton(
-                        onPressed: () => _finish(save: false),
+                        onPressed: _finish,
                         style: TextButton.styleFrom(
                           foregroundColor: _textSecondary,
                         ),
@@ -624,8 +630,9 @@ class _WelcomeWidgetState extends State<WelcomeWidget>
                   Text(
                     l10n.getVariableText(
                       ruText:
-                          'Пришлём уведомление, когда появятся новые объявления',
-                      kyText: 'Жаңы жарыялар чыкканда билдирме жөнөтөбүз',
+                          'Выберите категории — пришлём уведомления только о том, что вам интересно',
+                      kyText:
+                          'Категорияларды тандаңыз — сизди кызыктырган нерселер боюнча гана билдирме жөнөтөбүз',
                     ),
                     style: GoogleFonts.inter(
                       fontSize: 15,
@@ -648,49 +655,6 @@ class _WelcomeWidgetState extends State<WelcomeWidget>
                     ),
                   ),
                   const SizedBox(height: 16),
-                  if (_notificationsOff && !_notificationPromptDone) ...[
-                    Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 420),
-                        child: SizedBox(
-                          width: double.infinity,
-                          height: 56,
-                          child: FilledButton.icon(
-                            onPressed: count == 0 || _requestingPermission
-                                ? null
-                                : _enableNotifications,
-                            icon: const Icon(
-                              Icons.notifications_active_rounded,
-                              size: 22,
-                            ),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: _brand,
-                              disabledBackgroundColor:
-                                  _brand.withValues(alpha: 0.35),
-                              foregroundColor: Colors.white,
-                              disabledForegroundColor: Colors.white,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                            ),
-                            label: Text(
-                              l10n.getVariableText(
-                                ruText: 'Включить уведомления',
-                                kyText: 'Билдирмелерди күйгүзүү',
-                              ),
-                              style: GoogleFonts.inter(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
                   Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 420),
@@ -698,11 +662,8 @@ class _WelcomeWidgetState extends State<WelcomeWidget>
                         width: double.infinity,
                         height: 56,
                         child: FilledButton(
-                          onPressed: count > 0 &&
-                                  _notificationStateLoaded &&
-                                  !(_notificationsOff &&
-                                      !_notificationPromptDone)
-                              ? () => _finish(save: true)
+                          onPressed: count > 0 && !_requestingPermission
+                              ? _continue
                               : null,
                           style: FilledButton.styleFrom(
                             backgroundColor: _brand,
@@ -727,6 +688,33 @@ class _WelcomeWidgetState extends State<WelcomeWidget>
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.2,
                             ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Подсказка, что дальше будет системный запрос (как в HTML).
+                  SizedBox(
+                    height: 30,
+                    child: Center(
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 200),
+                        opacity: count > 0 &&
+                                _notificationStateLoaded &&
+                                _notificationsOff &&
+                                !_notificationPromptDone
+                            ? 1
+                            : 0,
+                        child: Text(
+                          l10n.getVariableText(
+                            ruText: 'Дальше спросим разрешение на уведомления',
+                            kyText: 'Андан кийин билдирмеге уруксат сурайбыз',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: _textSecondary,
                           ),
                         ),
                       ),

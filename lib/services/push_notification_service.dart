@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show File, Platform;
 
 import 'package:firebase_core/firebase_core.dart';
@@ -90,7 +91,8 @@ class PushNotificationService {
     });
 
     _initialized = true;
-    await syncDeviceToken();
+    // Не держим запуск и запрос разрешения на сети — токен уйдёт в фоне.
+    unawaited(syncDeviceToken());
     await _handleInitialMessage();
   }
 
@@ -276,7 +278,8 @@ class PushNotificationService {
 
       final granted = await isPermissionGranted();
       if (granted) {
-        await syncDeviceToken();
+        // В фоне: экран не ждёт Firebase и сервер (на слабом LTE это секунды).
+        unawaited(syncDeviceToken());
       }
       return granted;
     } catch (e) {
