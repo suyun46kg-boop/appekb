@@ -1,6 +1,7 @@
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/services/ekb_image_cache.dart';
+import '/services/ekb_image_url.dart';
 import '/theme/ekb_typography.dart';
 import '/components/shimmer_widgets.dart';
 import '/backend/supabase/database/tables/listings.dart';
@@ -177,24 +178,45 @@ class _ListingImage extends StatelessWidget {
       return const _PlaceholderImage();
     }
 
+    final originalUrl = imageUrl!;
+    final thumbUrl = ekbStorageThumbUrl(originalUrl);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final cardWidth = MediaQuery.sizeOf(context).width / 2;
     final memCacheWidth = (cardWidth * dpr).round();
 
+    Widget placeholder() => const ShimmerBox(
+          width: double.infinity,
+          height: double.infinity,
+          borderRadius: BorderRadius.zero,
+        );
+
+    // Thumb → original → placeholder. Skip a duplicate request when the URL
+    // is not transformable (external host / already same string).
     return CachedNetworkImage(
-      imageUrl: imageUrl!,
+      imageUrl: thumbUrl,
       cacheManager: EkbImageCacheManager.instance,
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,
       memCacheWidth: memCacheWidth,
       fadeInDuration: const Duration(milliseconds: 250),
-      placeholder: (_, __) => const ShimmerBox(
-        width: double.infinity,
-        height: double.infinity,
-        borderRadius: BorderRadius.zero,
-      ),
-      errorWidget: (_, __, ___) => const _PlaceholderImage(),
+      placeholder: (_, __) => placeholder(),
+      errorWidget: (_, __, ___) {
+        if (thumbUrl == originalUrl) {
+          return const _PlaceholderImage();
+        }
+        return CachedNetworkImage(
+          imageUrl: originalUrl,
+          cacheManager: EkbImageCacheManager.instance,
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: double.infinity,
+          memCacheWidth: memCacheWidth,
+          fadeInDuration: const Duration(milliseconds: 250),
+          placeholder: (_, __) => placeholder(),
+          errorWidget: (_, __, ___) => const _PlaceholderImage(),
+        );
+      },
     );
   }
 }

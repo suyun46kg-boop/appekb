@@ -6,6 +6,7 @@ import '/backend/supabase/supabase.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/services/ekb_image_cache.dart';
+import '/services/ekb_image_url.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -128,11 +129,15 @@ class _MylistingWidgetState extends State<MylistingWidget> {
       return _placeholderImage();
     }
 
+    final originalUrl = imageUrl;
+    final thumbUrl = ekbStorageThumbUrl(originalUrl);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final memCacheWidth = (100 * dpr).round();
 
+    Widget loading() => Container(color: _border);
+
     return CachedNetworkImage(
-      imageUrl: imageUrl,
+      imageUrl: thumbUrl,
       cacheManager: EkbImageCacheManager.instance,
       fit: BoxFit.cover,
       width: double.infinity,
@@ -140,8 +145,24 @@ class _MylistingWidgetState extends State<MylistingWidget> {
       memCacheWidth: memCacheWidth,
       fadeInDuration: Duration.zero,
       placeholderFadeInDuration: Duration.zero,
-      placeholder: (_, __) => Container(color: _border),
-      errorWidget: (_, __, ___) => _placeholderImage(),
+      placeholder: (_, __) => loading(),
+      errorWidget: (_, __, ___) {
+        if (thumbUrl == originalUrl) {
+          return _placeholderImage();
+        }
+        return CachedNetworkImage(
+          imageUrl: originalUrl,
+          cacheManager: EkbImageCacheManager.instance,
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: double.infinity,
+          memCacheWidth: memCacheWidth,
+          fadeInDuration: Duration.zero,
+          placeholderFadeInDuration: Duration.zero,
+          placeholder: (_, __) => loading(),
+          errorWidget: (_, __, ___) => _placeholderImage(),
+        );
+      },
     );
   }
 

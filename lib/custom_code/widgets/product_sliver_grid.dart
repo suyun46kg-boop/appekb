@@ -5,6 +5,7 @@ import '/flutter_flow/flutter_flow_util.dart';
 import 'index.dart'; // Imports other custom widgets
 import '/flutter_flow/custom_functions.dart'; // Imports custom functions
 import '/services/ekb_image_cache.dart';
+import '/services/ekb_image_url.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 // Begin custom widget code
@@ -55,13 +56,36 @@ class ProductSliverGrid extends StatelessWidget {
                     ),
                     child: imageUrl.isEmpty
                         ? Container(color: const Color(0xFFE2E8F0))
-                        : CachedNetworkImage(
-                            imageUrl: imageUrl,
-                            cacheManager: EkbImageCacheManager.instance,
-                            fit: BoxFit.cover,
-                            width: double.infinity,
-                            height: double.infinity,
-                            memCacheWidth: memCacheWidth,
+                        : Builder(
+                            builder: (context) {
+                              final thumbUrl = ekbStorageThumbUrl(imageUrl);
+                              final empty = Container(
+                                color: const Color(0xFFE2E8F0),
+                              );
+                              return CachedNetworkImage(
+                                imageUrl: thumbUrl,
+                                cacheManager: EkbImageCacheManager.instance,
+                                fit: BoxFit.cover,
+                                width: double.infinity,
+                                height: double.infinity,
+                                memCacheWidth: memCacheWidth,
+                                errorWidget: (_, __, ___) {
+                                  if (thumbUrl == imageUrl) {
+                                    return empty;
+                                  }
+                                  return CachedNetworkImage(
+                                    imageUrl: imageUrl,
+                                    cacheManager:
+                                        EkbImageCacheManager.instance,
+                                    fit: BoxFit.cover,
+                                    width: double.infinity,
+                                    height: double.infinity,
+                                    memCacheWidth: memCacheWidth,
+                                    errorWidget: (_, __, ___) => empty,
+                                  );
+                                },
+                              );
+                            },
                           ),
                   ),
                 ),
