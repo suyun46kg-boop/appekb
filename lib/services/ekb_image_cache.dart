@@ -9,7 +9,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 class EkbImageCacheManager extends CacheManager with ImageCacheManager {
   static const key = 'ekbImageCache';
 
-  static const int maxObjects = 100;
+  static const int maxObjects = 500;
   static const Duration stalePeriod = Duration(days: 7);
 
   static final EkbImageCacheManager instance = EkbImageCacheManager._();
