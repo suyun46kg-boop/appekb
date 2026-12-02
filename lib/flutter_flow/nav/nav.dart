@@ -155,6 +155,10 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
                       'idproductpage',
                       ParamType.String,
                     ),
+                    previewImg: params.getParam(
+                      'previewImg',
+                      ParamType.String,
+                    ),
                   ),
                 )),
         FFRoute(

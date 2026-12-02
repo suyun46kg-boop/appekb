@@ -1078,7 +1078,7 @@ class _DbddWidgetState extends State<DbddWidget> {
                             ),
                           ),
                           itemBuilder: (context, item, index) =>
-                              EkbListingCard.fromJson(item),
+                              EkbListingCard.fromJson(item, hero: true),
                         ),
                       ),
                     ),

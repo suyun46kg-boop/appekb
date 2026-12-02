@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '/components/ekb_listing_card.dart';
 import '/services/ekb_image_cache.dart';
+import '/services/ekb_image_url.dart';
 import '/services/favorites_service.dart';
 import '/services/moderation_service.dart';
 import '/theme/ekb_breakpoints.dart';
@@ -21,9 +22,14 @@ class PagpageWidget extends StatefulWidget {
   const PagpageWidget({
     super.key,
     String? idproductpage,
+    this.previewImg,
   }) : idproductpage = idproductpage ?? '1';
 
   final String idproductpage;
+
+  /// Уменьшенное фото из карточки ленты: показываем его сразу, пока грузится
+  /// объявление, — тогда фото плавно «прилетает» из карточки (Hero).
+  final String? previewImg;
 
   static String routeName = 'pagpage';
   static String routePath = '/pagpage';
@@ -491,7 +497,18 @@ class _PagpageWidgetState extends State<PagpageWidget> {
       width: double.infinity,
       height: double.infinity,
       fadeInDuration: const Duration(milliseconds: 200),
-      placeholder: (_, __) => Container(color: const Color(0xFFE2E8F0)),
+      // Пока грузится полное фото — уменьшенное из кэша ленты, без серого экрана.
+      placeholder: (_, __) => CachedNetworkImage(
+        imageUrl: ekbStorageThumbUrl(imageUrl),
+        cacheManager: EkbImageCacheManager.instance,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: double.infinity,
+        fadeInDuration: Duration.zero,
+        placeholder: (_, __) => Container(color: const Color(0xFFE2E8F0)),
+        errorWidget: (_, __, ___) =>
+            Container(color: const Color(0xFFE2E8F0)),
+      ),
       errorWidget: (_, __, ___) => _placeholderImage(categoryId),
     );
   }
@@ -755,16 +772,38 @@ class _PagpageWidgetState extends State<PagpageWidget> {
         ),
       );
     }
+    final preview = widget.previewImg;
     return SingleChildScrollView(
       physics: const NeverScrollableScrollPhysics(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _shimmerBox(
-            width: double.infinity,
-            height: MediaQuery.of(context).size.height * 0.36,
-            borderRadius: BorderRadius.zero,
-          ),
+          if (preview != null && preview.isNotEmpty)
+            SizedBox(
+              width: double.infinity,
+              // Та же высота, что у фото в готовой странице — без прыжка.
+              height: (MediaQuery.of(context).size.height * 0.38)
+                  .clamp(260.0, 380.0),
+              child: Hero(
+                tag: 'listing-image-${widget.idproductpage}',
+                child: CachedNetworkImage(
+                  imageUrl: preview,
+                  cacheManager: EkbImageCacheManager.instance,
+                  fit: BoxFit.cover,
+                  fadeInDuration: Duration.zero,
+                  placeholder: (_, __) =>
+                      Container(color: const Color(0xFFE2E8F0)),
+                  errorWidget: (_, __, ___) =>
+                      Container(color: const Color(0xFFE2E8F0)),
+                ),
+              ),
+            )
+          else
+            _shimmerBox(
+              width: double.infinity,
+              height: MediaQuery.of(context).size.height * 0.36,
+              borderRadius: BorderRadius.zero,
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
             child: Column(

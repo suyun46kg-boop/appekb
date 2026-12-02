@@ -63,6 +63,7 @@ class EkbListingCard extends StatefulWidget {
     this.publishedAt,
     this.categoryId,
     this.showDescription = true,
+    this.hero = false,
   });
 
   factory EkbListingCard.fromListingsRow(ListingsRow row,
@@ -79,7 +80,10 @@ class EkbListingCard extends StatefulWidget {
     );
   }
 
-  factory EkbListingCard.fromJson(dynamic item) {
+  /// [hero] — фото «вылетает» из карточки на страницу объявления.
+  /// Включать только там, где одно объявление не может встретиться дважды
+  /// на экране (иначе одинаковые Hero-теги ломают переход).
+  factory EkbListingCard.fromJson(dynamic item, {bool hero = false}) {
     final rawDate = getJsonField(item, r'''$.created_at''')?.toString();
     return EkbListingCard(
       id: getJsonField(item, r'''$.id''')?.toString() ?? '0',
@@ -92,6 +96,7 @@ class EkbListingCard extends StatefulWidget {
           : DateTime.tryParse(rawDate),
       categoryId: int.tryParse(
           getJsonField(item, r'''$.category_id''')?.toString() ?? ''),
+      hero: hero,
     );
   }
 
@@ -136,6 +141,7 @@ class EkbListingCard extends StatefulWidget {
   final DateTime? publishedAt;
   final int? categoryId;
   final bool showDescription;
+  final bool hero;
 
   @override
   State<EkbListingCard> createState() => _EkbListingCardState();
@@ -198,6 +204,14 @@ class _EkbListingCardState extends State<EkbListingCard> {
     );
   }
 
+  /// Тот же тег, что у фото на странице объявления (pagpage_widget.dart).
+  Widget _withHero(Widget child) => widget.hero
+      ? Hero(
+          tag: 'listing-image-${widget.id}',
+          child: Material(type: MaterialType.transparency, child: child),
+        )
+      : child;
+
   Widget _buildCard(BuildContext context) {
     return InkWell(
       onTap: () {
@@ -205,6 +219,10 @@ class _EkbListingCardState extends State<EkbListingCard> {
           PagpageWidget.routeName,
           queryParameters: {
             'idproductpage': serializeParam(widget.id, ParamType.String),
+            // Для плавного перехода: страница сразу показывает это фото.
+            if (widget.hero && _hasPhoto)
+              'previewImg': serializeParam(
+                  ekbStorageThumbUrl(widget.imageUrl), ParamType.String),
           }.withoutNulls,
         );
       },
@@ -225,18 +243,19 @@ class _EkbListingCardState extends State<EkbListingCard> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (_hasPhoto)
-                    _ListingImage(
-                      imageUrl: widget.imageUrl!,
-                      categoryId: widget.categoryId,
-                      onError: _onPhotoError,
-                    )
-                  else
-                    EkbGeneratedCover(
-                      title: _title(context),
-                      description: widget.description,
-                      categoryId: widget.categoryId,
-                    ),
+                  _withHero(
+                    _hasPhoto
+                        ? _ListingImage(
+                            imageUrl: widget.imageUrl!,
+                            categoryId: widget.categoryId,
+                            onError: _onPhotoError,
+                          )
+                        : EkbGeneratedCover(
+                            title: _title(context),
+                            description: widget.description,
+                            categoryId: widget.categoryId,
+                          ),
+                  ),
                   Positioned(
                     top: 6,
                     right: 6,
