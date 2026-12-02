@@ -7,6 +7,7 @@ export '/create_listing_page_copy/create_listing_page_copy_widget.dart'
 export '/tovarypocategoy/tovarypocategoy_widget.dart'
     show TovarypocategoyWidget;
 export '/pagpage/pagpage_widget.dart' show PagpageWidget;
+export '/published/published_widget.dart' show PublishedWidget;
 export '/profile/profile_widget.dart' show ProfileWidget;
 export '/dbdd/dbdd_widget.dart' show DbddWidget;
 export '/politpage/politpage_widget.dart' show PolitpageWidget;

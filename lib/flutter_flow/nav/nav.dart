@@ -146,6 +146,15 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
                   ),
                 )),
         FFRoute(
+          name: PublishedWidget.routeName,
+          path: PublishedWidget.routePath,
+          builder: (context, params) => PublishedWidget(
+            listingId: params.getParam('listingId', ParamType.String),
+            title: params.getParam('title', ParamType.String),
+            price: params.getParam('price', ParamType.String),
+          ),
+        ),
+        FFRoute(
             name: PagpageWidget.routeName,
             path: PagpageWidget.routePath,
             builder: (context, params) => NavBarPage(

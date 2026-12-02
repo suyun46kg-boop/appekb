@@ -311,6 +311,7 @@ class _CreateListingPageCopyWidgetState
     FocusManager.instance.primaryFocus?.unfocus();
     safeSetState(() => _publishing = true);
 
+    String? newListingId;
     try {
       String? sellerName;
       final sellerRows = await UserTable().querySingleRow(
@@ -340,10 +341,11 @@ class _CreateListingPageCopyWidgetState
           matchingRows: (rows) => rows.eqOrNull('id', widget.editListingId),
         );
       } else {
-        await ListingsTable().insert({
+        final created = await ListingsTable().insert({
           ...data,
           'user_id': currentUserUid,
         });
+        newListingId = created.id;
       }
     } catch (e) {
       debugPrint('Save listing failed: $e');
@@ -358,17 +360,29 @@ class _CreateListingPageCopyWidgetState
     if (!mounted) return;
     HapticFeedback.lightImpact();
     _allowPop = true;
-    showAuthSnack(
-      context,
-      _t(_isEditing ? 'cl2saved' : 'cl2added'),
-      isError: false,
-    );
 
     if (_isEditing) {
+      showAuthSnack(context, _t('cl2saved'), isError: false);
       context.safePop();
-    } else {
-      // Replace the stack so "back" doesn't return to the filled form.
+    } else if (newListingId == null || newListingId.isEmpty) {
+      showAuthSnack(context, _t('cl2added'), isError: false);
       context.goNamed(DbddWidget.routeName);
+    } else {
+      // Экран «Объявление опубликовано». goNamed заменяет стек,
+      // поэтому «назад» не вернёт к заполненной форме.
+      context.goNamed(
+        PublishedWidget.routeName,
+        queryParameters: {
+          'listingId': serializeParam(newListingId, ParamType.String),
+          'title': serializeParam(_title, ParamType.String),
+          'price': serializeParam(
+            _priceDigits.isEmpty
+                ? ''
+                : formatListingPriceLabelFromText(context, _priceDigits),
+            ParamType.String,
+          ),
+        }.withoutNulls,
+      );
     }
   }
 
