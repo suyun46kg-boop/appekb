@@ -142,6 +142,37 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
     }
   }
 
+  /// «Потянуть вниз»: загружаем первую страницу заново и заменяем ленту.
+  /// Пока идёт запрос, на экране остаётся то, что было.
+  Future<void> refreshFeed() async {
+    final query = gridViewApiCall2;
+    final controller = gridViewPagingController2;
+    if (query == null || controller == null) return;
+    try {
+      final response = await query(ApiPagingParams(
+        nextPageNumber: 0,
+        numItems: 0,
+        lastResponse: null,
+      ));
+      if (response is! ApiCallResponse || !response.succeeded) return;
+      final fresh = _itemsOf(response);
+      unawaited(FeedCache.save(fresh));
+      _seededFromCache = 0;
+      controller.value = PagingState<ApiPagingParams, dynamic>(
+        itemList: fresh,
+        nextPageKey: fresh.length < glavniapiPageSize
+            ? null
+            : ApiPagingParams(
+                nextPageNumber: 1,
+                numItems: fresh.length,
+                lastResponse: response,
+              ),
+      );
+    } catch (e) {
+      debugPrint('feed pull-to-refresh failed: $e');
+    }
+  }
+
   void gridViewGlavniapiPage2(ApiPagingParams nextPageMarker) =>
       gridViewApiCall2!(nextPageMarker).then((gridViewGlavniapiResponse) {
         final pageItems = _itemsOf(gridViewGlavniapiResponse);

@@ -1013,7 +1013,15 @@ class _DbddWidgetState extends State<DbddWidget> {
             children: [
               _header(context),
               Expanded(
-                child: CustomScrollView(
+                child: RefreshIndicator(
+                  color: _blue,
+                  onRefresh: () async {
+                    await _model.refreshFeed();
+                    if (mounted) unawaited(_loadCategoryCounts());
+                  },
+                  child: CustomScrollView(
+                  // Тянется вниз даже когда лента короткая — для обновления.
+                  physics: const AlwaysScrollableScrollPhysics(),
                   scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                   slivers: [
                     SliverToBoxAdapter(
@@ -1046,13 +1054,16 @@ class _DbddWidgetState extends State<DbddWidget> {
                         builderDelegate: PagedChildBuilderDelegate<dynamic>(
                           firstPageProgressIndicatorBuilder: (_) =>
                               const _ListingSkeletonGrid(),
-                          firstPageErrorIndicatorBuilder: (_) => Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(
-                              FFLocalizations.of(context).getText('dbdderr1'),
-                              textAlign: TextAlign.center,
-                              style: EkbTypography.listingDesc,
-                            ),
+                          firstPageErrorIndicatorBuilder: (_) => _FeedError(
+                            message: FFLocalizations.of(context)
+                                .getText('dbdderr1'),
+                            onRetry: () => _model.gridViewPagingController2
+                                ?.retryLastFailedRequest(),
+                          ),
+                          newPageErrorIndicatorBuilder: (_) => _FeedError(
+                            compact: true,
+                            onRetry: () => _model.gridViewPagingController2
+                                ?.retryLastFailedRequest(),
                           ),
                           newPageProgressIndicatorBuilder: (_) => const Padding(
                             padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
@@ -1075,6 +1086,7 @@ class _DbddWidgetState extends State<DbddWidget> {
                       child: SizedBox(height: 72),
                     ),
                   ],
+                ),
                 ),
               ),
             ],
@@ -1115,3 +1127,62 @@ class _ListingSkeletonGrid extends StatelessWidget {
   }
 }
 
+/// Ошибка загрузки ленты с кнопкой «Повторить» (раньше был только текст).
+class _FeedError extends StatelessWidget {
+  const _FeedError({
+    required this.onRetry,
+    this.message,
+    this.compact = false,
+  });
+
+  final VoidCallback onRetry;
+  final String? message;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final retry = FFLocalizations.of(context).getVariableText(
+      ruText: 'Повторить',
+      kyText: 'Кайталоо',
+    );
+    final button = FilledButton(
+      onPressed: onRetry,
+      style: FilledButton.styleFrom(
+        backgroundColor: EkbTypography.brandBlue,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(999),
+        ),
+      ),
+      child: Text(
+        retry,
+        style: EkbTypography.inter(fontSize: 15, fontWeight: FontWeight.w700),
+      ),
+    );
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Center(child: button),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (message != null)
+            Text(
+              message!,
+              textAlign: TextAlign.center,
+              style: EkbTypography.listingDesc,
+            ),
+          const SizedBox(height: 14),
+          button,
+        ],
+      ),
+    );
+  }
+}
