@@ -39,6 +39,10 @@ class ApibirCall {
   }
 }
 
+/// Listings per page in the home feed. 5 caused a network round-trip every
+/// couple of rows; 20 keeps scrolling smooth and is still a small payload.
+const int glavniapiPageSize = 20;
+
 class GlavniapiCall {
   static Future<ApiCallResponse> call({
     int? offsetl = 0,
@@ -54,7 +58,7 @@ class GlavniapiCall {
             'bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg0NjMzOTU2LCJleHAiOjE5NDIzMTM5NTZ9.rYqfuiB6GTNYCv1aQjPlkMQIg5XD8K-coQ3VShOsS-I',
       },
       params: {
-        'limit': 5,
+        'limit': glavniapiPageSize,
         'offset': offsetl,
         'select': "id,price,title,img,description,created_at,category_id",
         'order': "created_at.desc",

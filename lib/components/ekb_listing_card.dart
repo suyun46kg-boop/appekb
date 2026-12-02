@@ -3,6 +3,7 @@ import '/components/ekb_generated_cover.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/services/ekb_image_cache.dart';
+import '/services/ekb_image_url.dart';
 import '/services/favorites_service.dart';
 import '/theme/ekb_typography.dart';
 import '/components/shimmer_widgets.dart';
@@ -470,25 +471,35 @@ class _ListingImage extends StatelessWidget {
             : (screenWidth > 600 ? screenWidth / 3 : screenWidth / 2))
         .clamp(160.0, 320.0);
     final memCacheWidth = (cardWidth * dpr).round();
+    // Small server-side copy for the grid; the detail page keeps the original.
+    final thumbUrl = ekbStorageThumbUrl(imageUrl);
 
-    return CachedNetworkImage(
-      imageUrl: imageUrl,
-      cacheManager: EkbImageCacheManager.instance,
-      fit: BoxFit.cover,
-      width: double.infinity,
-      height: double.infinity,
-      memCacheWidth: memCacheWidth,
-      fadeInDuration: const Duration(milliseconds: 250),
-      placeholder: (_, __) => const ShimmerBox(
-        width: double.infinity,
-        height: double.infinity,
-        borderRadius: BorderRadius.zero,
-      ),
-      errorWidget: (_, __, ___) {
-        onError();
-        // Shown for the one frame before the card swaps in its cover.
-        return EkbNoPhoto(categoryId: categoryId);
-      },
-    );
+    Widget image(String url, Widget Function() onFail) => CachedNetworkImage(
+          imageUrl: url,
+          cacheManager: EkbImageCacheManager.instance,
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: double.infinity,
+          memCacheWidth: memCacheWidth,
+          fadeInDuration: const Duration(milliseconds: 250),
+          placeholder: (_, __) => const ShimmerBox(
+            width: double.infinity,
+            height: double.infinity,
+            borderRadius: BorderRadius.zero,
+          ),
+          errorWidget: (_, __, ___) => onFail(),
+        );
+
+    Widget cover() {
+      onError();
+      // Shown for the one frame before the card swaps in its cover.
+      return EkbNoPhoto(categoryId: categoryId);
+    }
+
+    // Thumb → original → cover.
+    if (thumbUrl.isEmpty || thumbUrl == imageUrl) {
+      return image(imageUrl, cover);
+    }
+    return image(thumbUrl, () => image(imageUrl, cover));
   }
 }

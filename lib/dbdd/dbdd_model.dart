@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import '/backend/api_requests/api_calls.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
+import '/services/feed_cache.dart';
 import 'dbdd_widget.dart' show DbddWidget;
 import 'package:flutter/material.dart';
 import 'package:infinite_scroll_pagination/infinite_scroll_pagination.dart';
@@ -37,31 +40,124 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
     return gridViewPagingController2 ??= _createGridViewController2(apiCall);
   }
 
+  /// Start loading the next page while ~1.5 screens of cards are still
+  /// below (2 columns × ~4 rows), instead of when the user hits the end.
+  static const _prefetchItems = 8;
+
+  /// Completes once the first page has come from the network (or failed),
+  /// so lower-priority requests such as category counts can wait for it.
+  final Completer<void> firstNetworkPage = Completer<void>();
+
+  /// How many items were shown from [FeedCache] before the network answered.
+  int _seededFromCache = 0;
+
+  void _markFirstNetworkPage() {
+    if (!firstNetworkPage.isCompleted) firstNetworkPage.complete();
+  }
+
+  static Object? _idOf(dynamic item) => item is Map ? item['id'] : item;
+
+  static List<dynamic> _itemsOf(dynamic response) =>
+      (getJsonField(response.jsonBody, r'''$''') ?? []).toList() as List;
+
   PagingController<ApiPagingParams, dynamic> _createGridViewController2(
     Function(ApiPagingParams) query,
   ) {
-    final controller = PagingController<ApiPagingParams, dynamic>(
-      firstPageKey: ApiPagingParams(
-        nextPageNumber: 0,
-        numItems: 0,
-        lastResponse: null,
-      ),
+    final firstKey = ApiPagingParams(
+      nextPageNumber: 0,
+      numItems: 0,
+      lastResponse: null,
     );
-    return controller..addPageRequestListener(gridViewGlavniapiPage2);
+    final cached = FeedCache.items;
+
+    // No saved feed (first launch) — behave as before: skeleton, then page 0.
+    if (cached == null || cached.isEmpty) {
+      return PagingController<ApiPagingParams, dynamic>(
+        firstPageKey: firstKey,
+        invisibleItemsThreshold: _prefetchItems,
+      )..addPageRequestListener(gridViewGlavniapiPage2);
+    }
+
+    // Saved feed — show it right away, refresh page 0 quietly.
+    _seededFromCache = cached.length;
+    final controller = PagingController<ApiPagingParams, dynamic>.fromValue(
+      PagingState<ApiPagingParams, dynamic>(
+        itemList: List<dynamic>.from(cached),
+        nextPageKey: ApiPagingParams(
+          nextPageNumber: 1,
+          numItems: cached.length,
+          lastResponse: null,
+        ),
+      ),
+      firstPageKey: firstKey,
+      invisibleItemsThreshold: _prefetchItems,
+    )..addPageRequestListener(gridViewGlavniapiPage2);
+    unawaited(_refreshFirstPage(query, firstKey));
+    return controller;
+  }
+
+  Future<void> _refreshFirstPage(
+    Function(ApiPagingParams) query,
+    ApiPagingParams firstKey,
+  ) async {
+    try {
+      final response = await query(firstKey);
+      if (response is! ApiCallResponse || !response.succeeded) return;
+      final fresh = _itemsOf(response);
+      final controller = gridViewPagingController2;
+      if (controller == null || fresh.isEmpty) return;
+      unawaited(FeedCache.save(fresh));
+
+      final current = controller.itemList ?? const [];
+      if (current.length <= _seededFromCache) {
+        // Still only the saved page on screen — swap it for the fresh one.
+        controller.value = PagingState<ApiPagingParams, dynamic>(
+          itemList: fresh,
+          nextPageKey: fresh.length < glavniapiPageSize
+              ? null
+              : ApiPagingParams(
+                  nextPageNumber: 1,
+                  numItems: fresh.length,
+                  lastResponse: response,
+                ),
+        );
+      } else {
+        // The user already scrolled further — replace the saved part only.
+        final freshIds = fresh.map(_idOf).toSet();
+        controller.value = PagingState<ApiPagingParams, dynamic>(
+          itemList: [
+            ...fresh,
+            ...current
+                .skip(_seededFromCache)
+                .where((item) => !freshIds.contains(_idOf(item))),
+          ],
+          nextPageKey: controller.nextPageKey,
+          error: controller.error,
+        );
+      }
+    } catch (e) {
+      debugPrint('feed refresh failed: $e');
+    } finally {
+      _markFirstNetworkPage();
+    }
   }
 
   void gridViewGlavniapiPage2(ApiPagingParams nextPageMarker) =>
       gridViewApiCall2!(nextPageMarker).then((gridViewGlavniapiResponse) {
-        final pageItems = (getJsonField(
-                  gridViewGlavniapiResponse.jsonBody,
-                  r'''$''',
-                ) ??
-                [])
-            .toList() as List;
+        final pageItems = _itemsOf(gridViewGlavniapiResponse);
         final newNumItems = nextPageMarker.numItems + pageItems.length;
+        if (nextPageMarker.numItems == 0) {
+          unawaited(FeedCache.save(pageItems));
+          _markFirstNetworkPage();
+        }
+        // New listings shift offsets, so a page can repeat earlier items.
+        final shownIds =
+            (gridViewPagingController2?.itemList ?? const []).map(_idOf).toSet();
+        final newItems =
+            pageItems.where((item) => !shownIds.contains(_idOf(item))).toList();
         gridViewPagingController2?.appendPage(
-          pageItems,
-          (pageItems.isNotEmpty)
+          newItems,
+          (pageItems.length >= glavniapiPageSize)
               ? ApiPagingParams(
                   nextPageNumber: nextPageMarker.nextPageNumber + 1,
                   numItems: newNumItems,
@@ -70,6 +166,7 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
               : null,
         );
       }).catchError((Object error) {
+        if (nextPageMarker.numItems == 0) _markFirstNetworkPage();
         gridViewPagingController2?.error = error;
       });
 }

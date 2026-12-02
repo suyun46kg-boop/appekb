@@ -2,6 +2,7 @@
 // Imports other custom widgets
 // Imports custom functions
 import '/services/ekb_image_cache.dart';
+import '/services/ekb_image_url.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 // Begin custom widget code
@@ -53,12 +54,23 @@ class ProductSliverGrid extends StatelessWidget {
                     child: imageUrl.isEmpty
                         ? Container(color: const Color(0xFFE2E8F0))
                         : CachedNetworkImage(
-                            imageUrl: imageUrl,
+                            // Small copy for the grid; falls back to original.
+                            imageUrl: ekbStorageThumbUrl(imageUrl),
                             cacheManager: EkbImageCacheManager.instance,
                             fit: BoxFit.cover,
                             width: double.infinity,
                             height: double.infinity,
                             memCacheWidth: memCacheWidth,
+                            errorWidget: (_, __, ___) => CachedNetworkImage(
+                              imageUrl: imageUrl,
+                              cacheManager: EkbImageCacheManager.instance,
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                              height: double.infinity,
+                              memCacheWidth: memCacheWidth,
+                              errorWidget: (_, __, ___) =>
+                                  Container(color: const Color(0xFFE2E8F0)),
+                            ),
                           ),
                   ),
                 ),

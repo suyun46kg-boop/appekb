@@ -20,6 +20,7 @@ import 'components/app_update_widgets.dart';
 import 'components/ekb_bottom_nav.dart';
 import 'components/ekb_navigation_rail.dart';
 import 'services/app_update_service.dart';
+import 'services/feed_cache.dart';
 import 'services/push_notification_service.dart';
 import 'theme/ekb_breakpoints.dart';
 
@@ -37,6 +38,7 @@ void main() async {
     _safeInit('supabase', SupaFlow.initialize),
     _safeInit('theme', FlutterFlowTheme.initialize),
     _safeInit('push-bootstrap', PushNotificationService.bootstrap),
+    _safeInit('feed-cache', FeedCache.load),
   ]);
 
   final appState = FFAppState();

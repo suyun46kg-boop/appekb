@@ -137,7 +137,12 @@ class _DbddWidgetState extends State<DbddWidget> {
     super.initState();
     _model = createModel(context, () => DbddModel());
     _carouselFuture = _loadCarousel();
-    _loadCategoryCounts();
+    // Counts are a nice-to-have: let the feed's first page go first.
+    _model.firstNetworkPage.future
+        .timeout(const Duration(seconds: 6), onTimeout: () {})
+        .then((_) {
+      if (mounted) _loadCategoryCounts();
+    });
   }
 
   /// Баннеры с повтором: первый запрос на старте может упасть (сеть ещё
@@ -162,6 +167,28 @@ class _DbddWidgetState extends State<DbddWidget> {
   /// как лента категории (см. buildCategoryIdFilter).
   Future<void> _loadCategoryCounts() async {
     final rootIds = _categories.map((c) => c.catId).toList();
+
+    // One request for all tiles (supabase/category_root_counts.sql).
+    try {
+      final rows = await SupaFlow.client.rpc(
+        'category_root_counts',
+        params: {'root_ids': rootIds},
+      );
+      if (rows is List) {
+        final counts = <int, int>{
+          for (final row in rows)
+            if (row is Map && row['root_id'] != null && row['cnt'] != null)
+              (row['root_id'] as num).toInt(): (row['cnt'] as num).toInt(),
+        };
+        if (!mounted) return;
+        setState(() => _categoryCounts = counts);
+        return;
+      }
+    } catch (e) {
+      // Function not created yet — fall back to one count per tile.
+      debugPrint('category_root_counts unavailable: $e');
+    }
+
     try {
       final subs = await CategoriesTable().queryRows(
         queryFn: (q) => q.inFilter('parent_id1', rootIds),
