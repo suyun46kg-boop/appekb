@@ -52,7 +52,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
   late Future<ListingsRow?> _listingFuture;
 
   /// Дольше не ждём: показываем «Не удалось загрузить» и «Повторить».
-  static const _loadTimeout = Duration(seconds: 15);
+  static const _loadTimeout = Duration(seconds: 8);
   late final Future<List<ListingsRow>> _recommendationsFuture;
 
   final scaffoldKey = GlobalKey<ScaffoldState>();

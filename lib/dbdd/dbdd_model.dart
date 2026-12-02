@@ -58,7 +58,7 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
   static Object? _idOf(dynamic item) => item is Map ? item['id'] : item;
 
   /// Дольше не ждём ленту: показываем «Повторить».
-  static const _feedTimeout = Duration(seconds: 15);
+  static const _feedTimeout = Duration(seconds: 8);
 
   /// ApiManager не бросает ошибку при обрыве сети, а возвращает ответ
   /// с кодом -1 и пустым телом — без этой проверки лента показала бы
