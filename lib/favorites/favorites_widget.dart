@@ -274,6 +274,33 @@ class _FavoritesWidgetState extends State<FavoritesWidget> {
                           ..complete(_loadFavorites()))
                         .future,
                 builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    // Без сети раньше здесь бесконечно крутился спиннер.
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              FFLocalizations.of(context).getText('caterr1'),
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.inter(
+                                color: _text3,
+                                fontSize: 14,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextButton(
+                              onPressed: _reload,
+                              child: Text(FFLocalizations.of(context)
+                                  .getText('srchret1')),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
                   if (!snapshot.hasData) {
                     return const Center(
                       child: CircularProgressIndicator(

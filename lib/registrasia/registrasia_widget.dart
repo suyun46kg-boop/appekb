@@ -133,13 +133,15 @@ class _RegistrasiaWidgetState extends State<RegistrasiaWidget> {
     );
 
     if (!mounted) return;
-    safeSetState(() => _submitting = false);
 
     // Причину ошибки уже показал authManager.
     if (user == null) {
+      safeSetState(() => _submitting = false);
       HapticFeedback.mediumImpact();
       return;
     }
+    // При успехе кнопка остаётся заблокированной до перехода на следующий
+    // экран — иначе повторное нажатие пыталось зарегистрировать тот же номер.
 
     HapticFeedback.lightImpact();
     // Lets the OS password manager offer to save the new credentials.

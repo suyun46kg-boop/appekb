@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '/services/category_subscriptions.dart';
+import '/services/push_notification_service.dart';
 
 class NotificationSettingsWidget extends StatefulWidget {
   const NotificationSettingsWidget({super.key});
@@ -67,19 +68,33 @@ class _NotificationSettingsWidgetState
     });
   }
 
+  /// Защита от двойного «Сохранить» (второй safePop уводил на Главную).
+  bool _saving = false;
+
   Future<void> _save() async {
-    // Оставляем подписки на категории, которых нет в этом списке.
-    final known = _categories.map((c) => c.$1).toSet();
-    final others = (await CategorySubscriptions.load()).difference(known);
-    await CategorySubscriptions.save({...others, ..._selected});
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(_t('Настройки сохранены', 'Жөндөөлөр сакталды')),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-    context.safePop();
+    if (_saving) return;
+    _saving = true;
+    try {
+      // Оставляем подписки на категории, которых нет в этом списке.
+      final known = _categories.map((c) => c.$1).toSet();
+      final others = (await CategorySubscriptions.load()).difference(known);
+      await CategorySubscriptions.save({...others, ..._selected});
+      // Подписка без разрешения на уведомления ничего не даёт — спросим.
+      if (_selected.isNotEmpty &&
+          !await PushNotificationService.isPermissionGranted()) {
+        await PushNotificationService.requestPermission();
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_t('Настройки сохранены', 'Жөндөөлөр сакталды')),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      context.safePop();
+    } finally {
+      _saving = false;
+    }
   }
 
   Widget _header(BuildContext context) {

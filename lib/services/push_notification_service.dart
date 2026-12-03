@@ -390,7 +390,10 @@ class PushNotificationService {
   }
 
   static Future<String?> _downloadImage(String imageUrl) async {
-    final response = await http.get(Uri.parse(imageUrl));
+    // Без таймаута пуш с картинкой на плохой сети мог не появиться вовсе.
+    final response = await http
+        .get(Uri.parse(imageUrl))
+        .timeout(const Duration(seconds: 8));
     if (response.statusCode != 200) {
       return null;
     }

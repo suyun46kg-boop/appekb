@@ -100,7 +100,10 @@ class _CreateListingPageCopyWidgetState
         queryFn: (q) => q.eqOrNull('id', id),
       );
       final listing = rows.isNotEmpty ? rows.first : null;
-      if (listing != null) {
+      // Объявление удалено или не найдено — не открываем пустую форму
+      // «Редактировать», «Сохранить» на ней ничего бы не сохранил.
+      if (listing == null) throw StateError('listing $id not found');
+      {
         _model.namefildTextController!.text = listing.title ?? '';
         _model.opisanifildTextController!.text = listing.description ?? '';
         _model.pricefildTextController!.text =
@@ -116,7 +119,11 @@ class _CreateListingPageCopyWidgetState
       }
     } catch (e) {
       debugPrint('Load listing failed: $e');
-      if (mounted) showAuthSnack(context, _t('cl2errload'));
+      if (!mounted) return;
+      showAuthSnack(context, _t('cl2errload'));
+      _allowPop = true;
+      context.safePop();
+      return;
     }
     _savedSnapshot = _snapshot();
     if (mounted) {
@@ -215,16 +222,25 @@ class _CreateListingPageCopyWidgetState
     safeSetState(() {});
   }
 
+  /// Окно выбора фото уже открыто — защита от двойного нажатия.
+  bool _picking = false;
+
   Future<void> _pickPhoto() async {
-    if (_uploading) return;
-    final selectedMedia = await selectMediaWithSourceBottomSheet(
-      context: context,
-      storageFolderPath: 'fotofile1',
-      maxWidth: 1080.00,
-      maxHeight: 1080.00,
-      imageQuality: 78,
-      allowPhoto: true,
-    );
+    if (_uploading || _picking) return;
+    _picking = true;
+    final List<SelectedFile>? selectedMedia;
+    try {
+      selectedMedia = await selectMediaWithSourceBottomSheet(
+        context: context,
+        storageFolderPath: 'fotofile1',
+        maxWidth: 1080.00,
+        maxHeight: 1080.00,
+        imageQuality: 78,
+        allowPhoto: true,
+      );
+    } finally {
+      _picking = false;
+    }
     if (selectedMedia == null || selectedMedia.isEmpty || !mounted) return;
     if (!selectedMedia
         .every((m) => validateFileFormat(m.storagePath, context))) {

@@ -23,7 +23,7 @@ class ApibirCall {
             'bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg0NjMzOTU2LCJleHAiOjE5NDIzMTM5NTZ9.rYqfuiB6GTNYCv1aQjPlkMQIg5XD8K-coQ3VShOsS-I',
       },
       params: {
-        'limit': 10,
+        'limit': glavniapiPageSize,
         'offset': offset,
         'select': "id,price,title,img,description,created_at,category_id",
         'category_id': categoryId,

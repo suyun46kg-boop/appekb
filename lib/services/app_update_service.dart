@@ -104,7 +104,8 @@ class AppUpdateService {
 
   static Future<String> _localizedMessage(AppConfigRow config) async {
     final prefs = await SharedPreferences.getInstance();
-    final locale = prefs.getString(_localeStorageKey) ?? 'ru';
+    // Пока язык не выбран, приложение работает на кыргызском.
+    final locale = prefs.getString(_localeStorageKey) ?? 'ky';
     return locale == 'ky' ? config.messageKy : config.messageRu;
   }
 

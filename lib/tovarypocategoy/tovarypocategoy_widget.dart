@@ -99,9 +99,16 @@ class _TovarypocategoyWidgetState extends State<TovarypocategoyWidget> {
   }
 
   Future<_CategoryPageData> _loadPageData() async {
-    final rows = await CategoriesTable().querySingleRow(
-      queryFn: (q) => q.eqOrNull('id1', _rootId),
-    );
+    List<CategoriesRow> rows = const [];
+    try {
+      rows = await CategoriesTable().querySingleRow(
+        queryFn: (q) => q.eqOrNull('id1', _rootId),
+      );
+    } catch (e) {
+      // Без названия категории страница всё равно открывается, а у ленты
+      // есть своя кнопка «Повторить» — вечного спиннера больше нет.
+      debugPrint('Category load failed: $e');
+    }
     List<CategoriesRow> subs = const [];
     try {
       subs = await CategoriesTable().queryRows(
@@ -123,7 +130,7 @@ class _TovarypocategoyWidgetState extends State<TovarypocategoyWidget> {
     // Обновляем apiCall в build, затем перезапрашиваем первую страницу.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _model.gridViewPagingController?.refresh();
+      _model.refreshGrid();
     });
   }
 
@@ -151,7 +158,7 @@ class _TovarypocategoyWidgetState extends State<TovarypocategoyWidget> {
                   child: Padding(
                     padding: const EdgeInsets.only(left: 16),
                     child: InkWell(
-                      onTap: () => context.pop(),
+                      onTap: () => context.safePop(),
                       borderRadius: BorderRadius.circular(999),
                       child: Container(
                         width: 36,
@@ -403,13 +410,35 @@ class _TovarypocategoyWidgetState extends State<TovarypocategoyWidget> {
                                 const _ListingSkeletonGrid(),
                             firstPageErrorIndicatorBuilder: (_) => Padding(
                               padding: const EdgeInsets.all(24),
-                              child: Text(
-                                FFLocalizations.of(context).getText('caterr1'),
-                                textAlign: TextAlign.center,
-                                style: GoogleFonts.inter(
-                                  color: _text2,
-                                  fontSize: 14,
-                                ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    FFLocalizations.of(context)
+                                        .getText('caterr1'),
+                                    textAlign: TextAlign.center,
+                                    style: GoogleFonts.inter(
+                                      color: _text2,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => _model
+                                        .gridViewPagingController
+                                        ?.retryLastFailedRequest(),
+                                    child: Text(FFLocalizations.of(context)
+                                        .getText('srchret1')),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            newPageErrorIndicatorBuilder: (_) => Center(
+                              child: TextButton(
+                                onPressed: () => _model
+                                    .gridViewPagingController
+                                    ?.retryLastFailedRequest(),
+                                child: Text(FFLocalizations.of(context)
+                                    .getText('srchret1')),
                               ),
                             ),
                             newPageProgressIndicatorBuilder: (_) =>

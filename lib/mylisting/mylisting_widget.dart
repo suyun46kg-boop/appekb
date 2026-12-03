@@ -104,13 +104,35 @@ class _MylistingWidgetState extends State<MylistingWidget> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted || _deleting) return;
 
-    await ListingsTable().delete(
-      matchingRows: (rows) => rows.eqOrNull('id', id),
-    );
+    _deleting = true;
+    try {
+      await ListingsTable().delete(
+        matchingRows: (rows) => rows.eqOrNull('id', id),
+      );
+    } catch (e) {
+      // Раньше ошибка терялась молча: «Удалить» нажали — ничего не произошло.
+      debugPrint('Delete listing failed: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(FFLocalizations.of(context).getVariableText(
+            ruText:
+                'Не удалось удалить. Проверьте интернет и попробуйте ещё раз',
+            kyText:
+                'Өчүрүү мүмкүн болбоду. Интернетти текшерип, кайра аракет кылыңыз',
+          )),
+        ));
+      }
+    } finally {
+      _deleting = false;
+    }
     _reload();
   }
+
+  /// Защита от двойного нажатия «Удалить».
+  bool _deleting = false;
 
   Widget _placeholderImage(int? categoryId) =>
       EkbNoPhoto(categoryId: categoryId);
@@ -384,6 +406,33 @@ class _MylistingWidgetState extends State<MylistingWidget> {
                           )))
                         .future,
                 builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    // Без сети раньше здесь бесконечно крутился спиннер.
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              FFLocalizations.of(context).getText('caterr1'),
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.inter(
+                                color: _text3,
+                                fontSize: 14,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextButton(
+                              onPressed: _reload,
+                              child: Text(FFLocalizations.of(context)
+                                  .getText('srchret1')),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
                   if (!snapshot.hasData) {
                     return const Center(
                       child: CircularProgressIndicator(
