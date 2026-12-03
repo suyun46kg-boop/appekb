@@ -582,7 +582,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
           children: [
             _circleIconButton(
               icon: Icons.arrow_back_rounded,
-              onTap: () => context.pop(),
+              onTap: () => context.safePop(),
             ),
             Row(
               children: [
@@ -986,7 +986,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
             SizedBox(
               height: 48,
               child: ElevatedButton(
-                onPressed: () => context.pop(),
+                onPressed: () => context.safePop(),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _blue,
                   foregroundColor: Colors.white,
@@ -1294,7 +1294,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           InkWell(
-            onTap: () => context.pop(),
+            onTap: () => context.safePop(),
             borderRadius: BorderRadius.circular(12),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

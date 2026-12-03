@@ -920,7 +920,8 @@ class _DbddWidgetState extends State<DbddWidget> {
                 children: [
               PageView.builder(
                 controller: _model.pageViewController,
-                onPageChanged: (_) => safeSetState(() {}),
+                // Индикатор сам слушает контроллер — перестраивать всю
+                // главную каждые 3 секунды не нужно.
                 itemCount: slides.length,
                 itemBuilder: (context, index) {
                   final slide = slides[index];
@@ -968,7 +969,6 @@ class _DbddWidgetState extends State<DbddWidget> {
                       duration: const Duration(milliseconds: 450),
                       curve: Curves.easeInOut,
                     );
-                    safeSetState(() {});
                   },
                   effect: const smooth_page_indicator.ExpandingDotsEffect(
                     expansionFactor: 3.3,

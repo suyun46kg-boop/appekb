@@ -6,27 +6,38 @@ class ModerationService {
 
   static Set<String>? _blockedUserIdsCache;
 
+  /// Чей это кэш (uid). Нужен, чтобы после входа/смены аккаунта не
+  /// показывать пустой «гостевой» список блокировок.
+  static String? _cacheOwner;
+
   static Future<Set<String>> getBlockedUserIds({bool forceRefresh = false}) async {
-    if (!forceRefresh && _blockedUserIdsCache != null) {
+    final uid = currentUserUid;
+    if (!forceRefresh &&
+        _blockedUserIdsCache != null &&
+        _cacheOwner == uid) {
       return _blockedUserIdsCache!;
     }
 
-    if (currentUserUid.isEmpty) {
-      _blockedUserIdsCache = <String>{};
-      return _blockedUserIdsCache!;
+    // Гостю блокировки не нужны; пустой список не кэшируем.
+    if (uid.isEmpty) {
+      return <String>{};
     }
 
     try {
       final rows = await SupaFlow.client
           .from('user_blocks')
           .select('blocked_user_id')
-          .eq('blocker_id', currentUserUid) as List;
+          .eq('blocker_id', uid) as List;
       _blockedUserIdsCache = rows
           .map((e) => e['blocked_user_id']?.toString() ?? '')
           .where((id) => id.isNotEmpty)
           .toSet();
+      _cacheOwner = uid;
     } catch (_) {
-      _blockedUserIdsCache ??= <String>{};
+      // Ошибка сети: отдаём то, что уже знали для этого аккаунта,
+      // но не запоминаем пустой список — в следующий раз попробуем снова.
+      return (_cacheOwner == uid ? _blockedUserIdsCache : null) ??
+          <String>{};
     }
     return _blockedUserIdsCache!;
   }
@@ -84,12 +95,14 @@ class ModerationService {
       onConflict: 'blocker_id,blocked_user_id',
     );
     _blockedUserIdsCache = {
-      ...?_blockedUserIdsCache,
+      if (_cacheOwner == currentUserUid) ...?_blockedUserIdsCache,
       blockedUserId,
     };
+    _cacheOwner = currentUserUid;
   }
 
   static void clearCache() {
     _blockedUserIdsCache = null;
+    _cacheOwner = null;
   }
 }

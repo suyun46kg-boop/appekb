@@ -157,8 +157,10 @@ class _EkbListingCardState extends State<EkbListingCard> {
   }
 
   Future<void> _loadFavoriteState() async {
-    final isFavorite = await FavoritesService.isFavorite(widget.id);
-    if (mounted) {
+    final id = widget.id;
+    final isFavorite = await FavoritesService.isFavorite(id);
+    // Карточку могли переиспользовать под другое объявление, пока ждали.
+    if (mounted && id == widget.id) {
       setState(() => _isFavorite = isFavorite);
     }
   }
@@ -188,6 +190,13 @@ class _EkbListingCardState extends State<EkbListingCard> {
   void didUpdateWidget(EkbListingCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.imageUrl != widget.imageUrl) _photoFailed = false;
+    // Без ключей в сетке состояние карточки может достаться другому
+    // объявлению (например, после «потянуть для обновления») — перечитываем
+    // «Избранное» для нового id.
+    if (oldWidget.id != widget.id) {
+      _isFavorite = false;
+      _loadFavoriteState();
+    }
   }
 
   String _title(BuildContext context) => valueOrDefault<String>(

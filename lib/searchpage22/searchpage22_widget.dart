@@ -224,23 +224,46 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
   /// Uses the controller's own [refresh] (never recreate/dispose it while the
   /// grid is attached — that throws "used after disposed").
   void _reloadResults() {
+    // Новое «поколение»: ответы на старые запросы будут отброшены,
+    // чтобы они не подмешивались в новую выдачу.
+    _searchGeneration++;
     _pagingController.refresh();
   }
 
+  /// Растёт при каждой перезагрузке выдачи (новый запрос, фильтр, сортировка).
+  int _searchGeneration = 0;
+
   Future<void> _onPageRequest(int offset) async {
+    final generation = _searchGeneration;
+    bool isStale() => !mounted || generation != _searchGeneration;
     try {
-      final items = await _fetchListingsPage(offset);
-      if (!mounted) {
+      final page = await _fetchListingsPage(offset);
+      if (isStale()) {
         return;
       }
-      final isLastPage = items.length < _pageSize;
+      // Заблокированных продавцов скрываем ПОСЛЕ того, как определили,
+      // последняя ли это страница и какой следующий offset, — иначе выдача
+      // обрывается раньше времени и объявления повторяются.
+      final blocked = await ModerationService.getBlockedUserIds();
+      if (isStale()) {
+        return;
+      }
+      final visible = blocked.isEmpty
+          ? page
+          : page.where((row) {
+              final userId = row.userId;
+              return userId == null ||
+                  userId.isEmpty ||
+                  !blocked.contains(userId);
+            }).toList();
+      final isLastPage = page.length < _pageSize;
       if (isLastPage) {
-        _pagingController.appendLastPage(items);
+        _pagingController.appendLastPage(visible);
       } else {
-        _pagingController.appendPage(items, offset + items.length);
+        _pagingController.appendPage(visible, offset + page.length);
       }
     } catch (error) {
-      if (mounted) {
+      if (!isStale()) {
         _pagingController.error = error;
       }
     }
@@ -303,14 +326,7 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
     final rows = offset >= mergedRows.length
         ? <ListingsRow>[]
         : mergedRows.sublist(offset, end);
-    final blocked = await ModerationService.getBlockedUserIds();
-    if (blocked.isEmpty) {
-      return rows;
-    }
-    return rows.where((row) {
-      final userId = row.userId;
-      return userId == null || userId.isEmpty || !blocked.contains(userId);
-    }).toList();
+    return rows;
   }
 
   // ---- Filter options loading -----------------------------------------------
@@ -325,8 +341,12 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
       );
       // В фильтрах поиска — только корневые; RPC подтягивает и подкатегории.
       final rootCats = cats.where((c) => c.isRoot).toList();
-      final cityData =
-          await SupaFlow.client.from('listings').select('city') as List;
+      // Города берём из последних объявлений, а не из всей базы целиком.
+      final cityData = await SupaFlow.client
+          .from('listings')
+          .select('city')
+          .order('created_at', ascending: false)
+          .limit(500) as List;
       final citySet = <String>{};
       for (final row in cityData) {
         final c = (row['city'] as String?)?.trim();
@@ -339,7 +359,7 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
       _model.cities = cityList;
       _model.filterOptionsLoaded = true;
     } catch (_) {
-      _model.filterOptionsLoaded = true;
+      // Не помечаем как загруженное — при следующем открытии повторим.
     }
   }
 
@@ -618,7 +638,7 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
           child: RefreshIndicator(
             color: _brand,
             onRefresh: () async {
-              _pagingController.refresh();
+              _reloadResults();
               await Future.delayed(const Duration(milliseconds: 350));
             },
             child: PagedGridView<int, ListingsRow>(
@@ -642,11 +662,11 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
                   hasFilters: _model.activeFilterCount > 0,
                   onResetFilters: () {
                     setState(() => _model.resetFilters());
-                    _pagingController.refresh();
+                    _reloadResults();
                   },
                 ),
                 firstPageErrorIndicatorBuilder: (_) => _ErrorState(
-                  onRetry: () => _pagingController.refresh(),
+                  onRetry: () => _reloadResults(),
                 ),
               ),
             ),
@@ -714,7 +734,7 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
             _model.priceMin = null;
             _model.priceMax = null;
           });
-          _pagingController.refresh();
+          _reloadResults();
         },
       ));
     }
@@ -724,7 +744,7 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
         label: _model.filterCity!,
         onRemove: () {
           setState(() => _model.filterCity = null);
-          _pagingController.refresh();
+          _reloadResults();
         },
       ));
     }
@@ -738,7 +758,7 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
             _model.filterCategoryId = null;
             _model.filterCategoryName = null;
           });
-          _pagingController.refresh();
+          _reloadResults();
         },
       ));
     }
@@ -822,7 +842,7 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
 
     if (selected != null && mounted && selected != _model.sort) {
       setState(() => _model.sort = selected);
-      _pagingController.refresh();
+      _reloadResults();
     }
   }
 
@@ -861,7 +881,7 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
         _model.filterCategoryId = result.categoryId;
         _model.filterCategoryName = result.categoryName;
       });
-      _pagingController.refresh();
+      _reloadResults();
     }
   }
 }
