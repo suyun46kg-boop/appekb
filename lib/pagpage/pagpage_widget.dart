@@ -53,7 +53,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
 
   /// Дольше не ждём: показываем «Не удалось загрузить» и «Повторить».
   static const _loadTimeout = Duration(seconds: 8);
-  late final Future<List<ListingsRow>> _recommendationsFuture;
+  late Future<List<ListingsRow>> _recommendationsFuture;
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
   final _scrollController = ScrollController();
@@ -131,7 +131,8 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                       !blocked.contains(userId);
                 }).toList();
 
-          return filtered.take(4).toList();
+          // Все рекомендованные удалены/скрыты — ниже покажем свежие.
+          if (filtered.isNotEmpty) return filtered.take(4).toList();
         }
       }
     } catch (_) {}
@@ -204,7 +205,11 @@ class _PagpageWidgetState extends State<PagpageWidget> {
 
   void _retryLoad() {
     HapticFeedback.lightImpact();
-    setState(() => _listingFuture = _loadListing());
+    // «Рекомендуем» тоже перезапрашиваем: без сети он мог прийти пустым.
+    setState(() {
+      _listingFuture = _loadListing();
+      _recommendationsFuture = _loadRecommendations();
+    });
   }
 
   Future<void> _loadFavoriteState() async {
@@ -233,19 +238,45 @@ class _PagpageWidgetState extends State<PagpageWidget> {
     return '7$last10';
   }
 
-  Future<void> _call(String phone) async {
-    await launchUrl(Uri(scheme: 'tel', path: '+${_normalizedPhone(phone)}'));
+  /// Открывает звонилку/WhatsApp. Если не вышло (iPad, нет приложения) —
+  /// копирует номер и говорит об этом, а не молчит.
+  Future<void> _launchOrCopy(
+    Uri uri,
+    String phone, {
+    LaunchMode mode = LaunchMode.platformDefault,
+  }) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(uri, mode: mode);
+    } catch (e) {
+      debugPrint('launch failed: $e');
+    }
+    if (opened || !mounted) return;
+    final number = '+${_normalizedPhone(phone)}';
+    await Clipboard.setData(ClipboardData(text: number));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      content: Text(FFLocalizations.of(context).getVariableText(
+        ruText: 'Не удалось открыть. Номер $number скопирован',
+        kyText: 'Ачылган жок. Номер көчүрүлдү: $number',
+      )),
+    ));
   }
 
-  Future<void> _openWhatsApp(String phone) async {
-    final digits = _normalizedPhone(phone);
-    await launchUrl(
-      Uri.parse('https://wa.me/$digits'),
-      mode: LaunchMode.externalApplication,
-    );
-  }
+  Future<void> _call(String phone) => _launchOrCopy(
+        Uri(scheme: 'tel', path: '+${_normalizedPhone(phone)}'),
+        phone,
+      );
 
-  void _shareListing(ListingsRow listing, [BuildContext? buttonContext]) {
+  Future<void> _openWhatsApp(String phone) => _launchOrCopy(
+        Uri.parse('https://wa.me/${_normalizedPhone(phone)}'),
+        phone,
+        mode: LaunchMode.externalApplication,
+      );
+
+  Future<void> _shareListing(ListingsRow listing,
+      [BuildContext? buttonContext]) async {
     final title = valueOrDefault<String>(
         listing.title, FFLocalizations.of(context).getText('c5j5d6pi'));
     final price = formatListingPriceLabel(context, listing.price);
@@ -269,13 +300,13 @@ class _PagpageWidgetState extends State<PagpageWidget> {
     }
 
     try {
-      SharePlus.instance.share(
+      await SharePlus.instance.share(
         ShareParams(
           // Теперь со ссылкой: друг может сразу нажать и открыть/скачать.
           text: ekbListingShareText(
             title: title,
             price: price,
-            listingId: listing.id ?? '',
+            listingId: listing.id ?? widget.idproductpage,
             description: listing.description,
           ),
           sharePositionOrigin: originRect,

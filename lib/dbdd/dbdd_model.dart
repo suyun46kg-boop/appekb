@@ -29,6 +29,9 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
 
   @override
   void dispose() {
+    // Главная пересоздаётся при каждом переключении вкладок — без этого
+    // контроллеры баннера копились в памяти.
+    pageViewController?.dispose();
     gridViewPagingController2?.dispose();
   }
 
@@ -175,6 +178,8 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
       final fresh = _itemsOf(response);
       unawaited(FeedCache.save(fresh));
       _seededFromCache = 0;
+      // Ответы на запросы старой ленты (ещё в пути) больше не дописываются.
+      _feedGeneration++;
       controller.value = PagingState<ApiPagingParams, dynamic>(
         itemList: fresh,
         nextPageKey: fresh.length < glavniapiPageSize
@@ -192,9 +197,19 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
     }
   }
 
-  void gridViewGlavniapiPage2(ApiPagingParams nextPageMarker) =>
-      _fetch(gridViewApiCall2!, nextPageMarker)
+  /// Растёт при «потянуть для обновления».
+  int _feedGeneration = 0;
+
+  void gridViewGlavniapiPage2(ApiPagingParams nextPageMarker) {
+    final generation = _feedGeneration;
+    _fetch(gridViewApiCall2!, nextPageMarker)
           .then((gridViewGlavniapiResponse) {
+        if (generation != _feedGeneration) {
+          // Ответ для старой ленты — не дописываем, но первая загрузка
+          // всё равно считается завершённой.
+          if (nextPageMarker.numItems == 0) _markFirstNetworkPage();
+          return;
+        }
         final pageItems = _itemsOf(gridViewGlavniapiResponse);
         final newNumItems = nextPageMarker.numItems + pageItems.length;
         if (nextPageMarker.numItems == 0) {
@@ -218,6 +233,8 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
         );
       }).catchError((Object error) {
         if (nextPageMarker.numItems == 0) _markFirstNetworkPage();
+        if (generation != _feedGeneration) return;
         gridViewPagingController2?.error = error;
       });
+  }
 }

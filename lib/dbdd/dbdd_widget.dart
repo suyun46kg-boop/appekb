@@ -63,7 +63,10 @@ class _DbddWidgetState extends State<DbddWidget> {
   final scaffoldKey = GlobalKey<ScaffoldState>();
   Timer? _carouselTimer;
   int? _carouselSlideCount;
-  late final Future<List<CaruselRow>> _carouselFuture;
+  late Future<List<CaruselRow>> _carouselFuture;
+
+  /// Баннеры не загрузились за все попытки — вернём их при обновлении ленты.
+  bool _carouselFailed = false;
   Map<int, int> _categoryCounts = const {};
 
   static const _bg = Colors.white;
@@ -156,7 +159,10 @@ class _DbddWidgetState extends State<DbddWidget> {
         return rows;
       } catch (e) {
         debugPrint('carousel load failed (attempt $i/$attempts): $e');
-        if (i == attempts) rethrow;
+        if (i == attempts) {
+          _carouselFailed = true;
+          rethrow;
+        }
         await Future.delayed(Duration(seconds: 2 * i));
       }
     }
@@ -242,6 +248,21 @@ class _DbddWidgetState extends State<DbddWidget> {
     super.dispose();
   }
 
+  /// Категории для окна «Ещё»: грузим один раз, а не при каждой
+  /// перестройке окна. При ошибке — новая попытка при следующем открытии.
+  Future<List<CategoriesRow>>? _rootCategoriesFuture;
+
+  Future<List<CategoriesRow>> _fetchCategories() async {
+    try {
+      return await CategoriesTable()
+          .queryRows(queryFn: (q) => q.order('id1', ascending: true))
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {
+      _rootCategoriesFuture = null;
+      rethrow;
+    }
+  }
+
   void _ensureCarouselAutoScroll(int slideCount) {
     if (_carouselSlideCount == slideCount && _carouselTimer != null) {
       return;
@@ -254,6 +275,13 @@ class _DbddWidgetState extends State<DbddWidget> {
     }
     _carouselTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (!mounted) {
+        return;
+      }
+      // Главную закрыла другая страница или приложение свёрнуто — не листаем,
+      // чтобы не тратить батарею.
+      if (WidgetsBinding.instance.lifecycleState !=
+              AppLifecycleState.resumed ||
+          !(ModalRoute.of(context)?.isCurrent ?? true)) {
         return;
       }
       final controller = _model.pageViewController;
@@ -483,10 +511,25 @@ class _DbddWidgetState extends State<DbddWidget> {
                 const Divider(height: 1, color: Color(0xFFE5E7EB)),
                 Expanded(
                   child: FutureBuilder<List<CategoriesRow>>(
-                    future: CategoriesTable().queryRows(
-                      queryFn: (q) => q.order('id1', ascending: true),
-                    ),
+                    future: _rootCategoriesFuture ??= _fetchCategories(),
                     builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              FFLocalizations.of(context).getVariableText(
+                                ruText:
+                                    'Не удалось загрузить. Проверьте интернет',
+                                kyText:
+                                    'Жүктөлгөн жок. Интернетти текшерип, кайра аракет кылыңыз',
+                              ),
+                              textAlign: TextAlign.center,
+                              style: EkbTypography.listingDesc,
+                            ),
+                          ),
+                        );
+                      }
                       if (!snapshot.hasData) {
                         return const Center(
                           child: SizedBox(
@@ -1020,6 +1063,12 @@ class _DbddWidgetState extends State<DbddWidget> {
                     if (!mounted) return;
                     if (ok) {
                       unawaited(_loadCategoryCounts());
+                      if (_carouselFailed) {
+                        setState(() {
+                          _carouselFailed = false;
+                          _carouselFuture = _loadCarousel();
+                        });
+                      }
                     } else {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(

@@ -153,14 +153,21 @@ class _EkbListingCardState extends State<EkbListingCard> {
   @override
   void initState() {
     super.initState();
+    FavoritesService.revision.addListener(_loadFavoriteState);
     _loadFavoriteState();
+  }
+
+  @override
+  void dispose() {
+    FavoritesService.revision.removeListener(_loadFavoriteState);
+    super.dispose();
   }
 
   Future<void> _loadFavoriteState() async {
     final id = widget.id;
     final isFavorite = await FavoritesService.isFavorite(id);
     // Карточку могли переиспользовать под другое объявление, пока ждали.
-    if (mounted && id == widget.id) {
+    if (mounted && id == widget.id && isFavorite != _isFavorite) {
       setState(() => _isFavorite = isFavorite);
     }
   }
