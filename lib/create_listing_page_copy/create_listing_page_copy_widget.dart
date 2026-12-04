@@ -996,6 +996,16 @@ class _PriceInputFormatter extends TextInputFormatter {
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
+    // Цена — только целые рубли. При вставке «1500.50» / «1500,5» копейки
+    // отбрасываем (раньше выходило 150050). «1.500.000» остаётся 1500000.
+    final noKopecks =
+        newValue.text.replaceAll(RegExp(r'[.,]\d{1,2}(?!\d)'), '');
+    if (noKopecks != newValue.text) {
+      newValue = TextEditingValue(
+        text: noKopecks,
+        selection: TextSelection.collapsed(offset: noKopecks.length),
+      );
+    }
     var digits = newValue.text.replaceAll(RegExp(r'\D'), '');
     digits = digits.replaceFirst(RegExp(r'^0+(?=\d)'), '');
     if (digits.length > _maxDigits) return oldValue;
