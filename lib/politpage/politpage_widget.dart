@@ -360,10 +360,12 @@ class _PolitpageWidgetState extends State<PolitpageWidget> {
                         opened = await launchUrl(
                             Uri(scheme: 'mailto', path: email));
                       } catch (_) {}
-                      if (opened || !mounted) return;
+                      // Здесь context — локальный (из builder), поэтому
+                      // проверяем именно его, а не State.mounted.
+                      if (opened || !context.mounted) return;
                       await Clipboard.setData(
                           const ClipboardData(text: email));
-                      if (!mounted) return;
+                      if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                         behavior: SnackBarBehavior.floating,
                         content: Text(
