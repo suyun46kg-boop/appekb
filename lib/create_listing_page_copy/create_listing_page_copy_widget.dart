@@ -228,7 +228,7 @@ class _CreateListingPageCopyWidgetState
   Future<void> _pickPhoto() async {
     if (_uploading || _picking) return;
     _picking = true;
-    final List<SelectedFile>? selectedMedia;
+    List<SelectedFile>? selectedMedia;
     try {
       selectedMedia = await selectMediaWithSourceBottomSheet(
         context: context,
@@ -238,6 +238,11 @@ class _CreateListingPageCopyWidgetState
         imageQuality: 78,
         allowPhoto: true,
       );
+    } catch (e) {
+      // Например, доступ к камере/галерее запрещён — раньше кнопка молчала.
+      debugPrint('Photo pick failed: $e');
+      if (mounted) showAuthSnack(context, _t('cl2pherr'));
+      return;
     } finally {
       _picking = false;
     }
@@ -260,10 +265,12 @@ class _CreateListingPageCopyWidgetState
               ))
           .toList();
 
+      // Без таймаута при зависшей сети фото «грузилось» вечно, а
+      // «Опубликовать» оставалось заблокированным.
       final downloadUrls = await uploadSupabaseStorageFiles(
         bucketName: 'images',
         selectedFiles: selectedMedia,
-      );
+      ).timeout(const Duration(seconds: 60));
 
       if (selectedUploadedFiles.length == selectedMedia.length &&
           downloadUrls.length == selectedMedia.length &&
@@ -547,6 +554,10 @@ class _CreateListingPageCopyWidgetState
             textInputAction: TextInputAction.next,
             onSubmitted: (_) => _model.opisanifildFocusNode?.requestFocus(),
             onChanged: (_) => _refresh(),
+            // Ограничение только для новых: старые длинные тексты при
+            // редактировании не обрезаем.
+            inputFormatters:
+                _isEditing ? null : [LengthLimitingTextInputFormatter(100)],
             helperText: _t('cl2ttlh'),
             errorText: _errorFor(_Field.title),
           ),
@@ -560,6 +571,8 @@ class _CreateListingPageCopyWidgetState
             minLines: 4,
             maxLines: 10,
             onChanged: (_) => _refresh(),
+            inputFormatters:
+                _isEditing ? null : [LengthLimitingTextInputFormatter(3000)],
             helperText: _t('cl2desh'),
             errorText: _errorFor(_Field.description),
           ),

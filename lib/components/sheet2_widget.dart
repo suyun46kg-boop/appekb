@@ -17,7 +17,11 @@ class Sheet2Widget extends StatefulWidget {
 
 class _Sheet2WidgetState extends State<Sheet2Widget> {
   late Sheet2Model _model;
-  late final Future<List<CategoriesRow>> _categoriesFuture;
+  late Future<List<CategoriesRow>> _categoriesFuture;
+
+  Future<List<CategoriesRow>> _loadCategories() => CategoriesTable().queryRows(
+        queryFn: (q) => q.order('id1', ascending: true),
+      );
 
   /// null = список корневых; иначе выбранный корень (ждём подкатегорию).
   CategoriesRow? _selectedRoot;
@@ -32,9 +36,7 @@ class _Sheet2WidgetState extends State<Sheet2Widget> {
   void initState() {
     super.initState();
     _model = createModel(context, () => Sheet2Model());
-    _categoriesFuture = CategoriesTable().queryRows(
-      queryFn: (q) => q.order('id1', ascending: true),
-    );
+    _categoriesFuture = _loadCategories();
   }
 
   @override
@@ -176,6 +178,32 @@ class _Sheet2WidgetState extends State<Sheet2Widget> {
                 child: FutureBuilder<List<CategoriesRow>>(
                   future: _categoriesFuture,
                   builder: (context, snapshot) {
+                    // Без сети раньше здесь вечно крутился спиннер и подать
+                    // объявление было нельзя.
+                    if (snapshot.hasError) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24.0),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                FFLocalizations.of(context)
+                                    .getText('srcherr1'),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 12),
+                              TextButton(
+                                onPressed: () => setState(() =>
+                                    _categoriesFuture = _loadCategories()),
+                                child: Text(FFLocalizations.of(context)
+                                    .getText('srchret1')),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
                     if (!snapshot.hasData) {
                       return Center(
                         child: SizedBox(

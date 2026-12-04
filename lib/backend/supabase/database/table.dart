@@ -23,7 +23,8 @@ abstract class SupabaseTable<T extends SupabaseDataRow> {
           .limit(1)
           .select()
           .maybeSingle()
-          .catchError((e) => print('Error querying row: $e'))
+          // Ошибку сети не глотаем: иначе без интернета объявление
+          // выглядело «удалённым» вместо «Не удалось загрузить / Повторить».
           .then((r) => [if (r != null) createRow(r)]);
 
   Future<T> insert(Map<String, dynamic> data) => SupaFlow.client

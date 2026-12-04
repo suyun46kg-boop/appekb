@@ -264,7 +264,15 @@ class NavBarPageState extends State<NavBarPage> {
     return _tabCache.putIfAbsent(currentIndex, () => _createTab(currentIndex));
   }
 
-  void _switchTab(int index) {
+  Future<void> _switchTab(int index) async {
+    // На заполненной форме объявления вкладку молча не подменяем — иначе
+    // текст и фото пропадали. Идём через «назад»: форма спросит
+    // «Выйти без сохранения?». Пустую форму просто закрываем вкладкой.
+    if (_currentPage is CreateListingPageCopyWidget &&
+        ModalRoute.of(context)?.popDisposition == RoutePopDisposition.doNotPop) {
+      await Navigator.of(context).maybePop();
+      return;
+    }
     HapticFeedback.selectionClick();
     // Избранное может измениться на других страницах; пересобираем его
     // заново при каждом открытии, а не берём устаревший кэш.
@@ -278,6 +286,8 @@ class NavBarPageState extends State<NavBarPage> {
   }
 
   void _openCreateListingFlow(BuildContext context) {
+    // Форма уже открыта — вторую поверх не открываем.
+    if (_currentPage is CreateListingPageCopyWidget) return;
     if (currentUserUid.isNotEmpty) {
       context.pushNamed(CreateListingPageCopyWidget.routeName);
     } else {

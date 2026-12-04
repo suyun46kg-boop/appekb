@@ -76,6 +76,8 @@ Future<List<SelectedFile>?> selectMediaWithSourceBottomSheet({
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (context) {
+        // Окно открывается при каждом добавлении фото — на языке приложения.
+        final l10n = FFLocalizations.of(context);
         return SafeArea(
           top: false,
           child: Padding(
@@ -93,7 +95,7 @@ Future<List<SelectedFile>?> selectMediaWithSourceBottomSheet({
                   ),
                 ),
                 Text(
-                  'Выберите способ загрузки',
+                  l10n.getVariableText(ruText: 'Выберите способ загрузки', kyText: 'Жүктөө ыкмасын тандаңыз'),
                   textAlign: TextAlign.center,
                   style: GoogleFonts.inter(
                     color: textColor,
@@ -115,7 +117,7 @@ Future<List<SelectedFile>?> selectMediaWithSourceBottomSheet({
                     ),
                   ),
                   title: Text(
-                    'Выбрать из галереи',
+                    l10n.getVariableText(ruText: 'Выбрать из галереи', kyText: 'Галереядан тандоо'),
                     style: GoogleFonts.inter(
                       fontWeight: FontWeight.w600,
                       fontSize: 15,
@@ -137,7 +139,7 @@ Future<List<SelectedFile>?> selectMediaWithSourceBottomSheet({
                       ),
                     ),
                     title: Text(
-                      'Сделать снимок (камера)',
+                      l10n.getVariableText(ruText: 'Сделать снимок (камера)', kyText: 'Сүрөткө тартуу (камера)'),
                       style: GoogleFonts.inter(
                         fontWeight: FontWeight.w600,
                         fontSize: 15,
@@ -159,7 +161,7 @@ Future<List<SelectedFile>?> selectMediaWithSourceBottomSheet({
                       ),
                     ),
                     title: Text(
-                      'Выбрать видео',
+                      l10n.getVariableText(ruText: 'Выбрать видео', kyText: 'Видео тандоо'),
                       style: GoogleFonts.inter(
                         fontWeight: FontWeight.w600,
                         fontSize: 15,
