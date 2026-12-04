@@ -51,7 +51,19 @@ abstract final class CategoryParents {
       ValueNotifier(const <int, int>{});
   static Future<void>? _loading;
 
-  static void ensureLoaded() => _loading ??= _load();
+  static DateTime? _failedAt;
+
+  /// Вызывается из build каждой карточки без фото. После сбоя ждём 30 с,
+  /// иначе без сети каждая прокрутка ленты слала пачку одинаковых запросов.
+  static void ensureLoaded() {
+    if (_loading != null) return;
+    final failedAt = _failedAt;
+    if (failedAt != null &&
+        DateTime.now().difference(failedAt) < const Duration(seconds: 30)) {
+      return;
+    }
+    _loading = _load();
+  }
 
   static Future<void> _load() async {
     try {
@@ -63,8 +75,9 @@ abstract final class CategoryParents {
           if (r.parentId1 != null) r.id1: r.parentId1!,
       };
     } catch (_) {
-      // Нет сети или колонки — попробуем при следующем обращении.
+      // Нет сети или колонки — попробуем снова чуть позже.
       _loading = null;
+      _failedAt = DateTime.now();
     }
   }
 

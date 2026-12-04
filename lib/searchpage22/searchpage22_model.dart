@@ -2,6 +2,7 @@ import '/backend/supabase/supabase.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import 'searchpage22_widget.dart' show Searchpage22Widget;
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Sorting options for the search results.
 enum SearchSort {
@@ -135,6 +136,31 @@ class Searchpage22Model extends FlutterFlowModel<Searchpage22Widget> {
     if (recentSearches.length > 8) {
       recentSearches.removeRange(8, recentSearches.length);
     }
+    saveRecentSearches();
+  }
+
+  /// «Недавние» сохраняются на устройстве: вкладка «Найти» пересоздаётся
+  /// при каждом переключении, и раньше история всегда была пустой.
+  static const _recentKey = 'search_recent_v1';
+
+  Future<void> loadRecentSearches() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      // Сливаем с тем, что пользователь успел найти, пока читали.
+      for (final term in prefs.getStringList(_recentKey) ?? const <String>[]) {
+        if (recentSearches.length >= 8) break;
+        if (!recentSearches.any((e) => e.toLowerCase() == term.toLowerCase())) {
+          recentSearches.add(term);
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> saveRecentSearches() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_recentKey, List<String>.of(recentSearches));
+    } catch (_) {}
   }
 
   @override

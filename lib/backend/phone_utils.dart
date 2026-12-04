@@ -29,29 +29,47 @@ String formatPhoneMask(String digits10) {
 String phoneToStorage(String digits10) => '+7$digits10';
 
 /// Маска ввода «(908) 919-79-09»: только цифры, не больше 10.
+/// Курсор привязан к цифрам: можно исправить цифру в середине номера,
+/// а Backspace сразу после «)» или «-» стирает цифру перед курсором.
 class RuPhoneInputFormatter extends TextInputFormatter {
+  static final _nonDigit = RegExp(r'[^0-9]');
+
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    var digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
-    // Удаление разделителя («-», «)») должно стирать и цифру перед ним.
-    final oldDigits = oldValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    var digits = newValue.text.replaceAll(_nonDigit, '');
+    final caret = newValue.selection.isValid
+        ? newValue.selection.end.clamp(0, newValue.text.length)
+        : newValue.text.length;
+    // Сколько цифр стоит перед курсором.
+    var before =
+        newValue.text.substring(0, caret).replaceAll(_nonDigit, '').length;
+    final oldDigits = oldValue.text.replaceAll(_nonDigit, '');
+    // Стёрли только разделитель — стираем цифру перед курсором.
     if (newValue.text.length < oldValue.text.length &&
         digits == oldDigits &&
-        digits.isNotEmpty) {
-      digits = digits.substring(0, digits.length - 1);
+        before > 0) {
+      digits = digits.substring(0, before - 1) + digits.substring(before);
+      before--;
     }
     // Вставка номера целиком с 8/7 впереди.
     if (digits.length == 11 && (digits[0] == '7' || digits[0] == '8')) {
       digits = digits.substring(1);
+      if (before > 0) before--;
     }
     if (digits.length > 10) digits = digits.substring(0, 10);
+    if (before > digits.length) before = digits.length;
     final text = formatPhoneMask(digits);
+    var offset = 0;
+    for (var seen = 0; offset < text.length && seen < before; offset++) {
+      final c = text.codeUnitAt(offset);
+      if (c >= 48 && c <= 57) seen++;
+    }
     return TextEditingValue(
       text: text,
-      selection: TextSelection.collapsed(offset: text.length),
+      selection: TextSelection.collapsed(offset: offset),
     );
   }
 }

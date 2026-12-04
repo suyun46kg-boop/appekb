@@ -56,7 +56,14 @@ class TovarypocategoyModel extends FlutterFlowModel<TovarypocategoyWidget> {
   /// Смена чипа подкатегории: перезапрашиваем ленту с первой страницы.
   void refreshGrid() {
     _requestGeneration++;
-    gridViewPagingController?.refresh();
+    final controller = gridViewPagingController;
+    if (controller == null) return;
+    // См. Поиск: иначе при смене чипа во время первой загрузки лента
+    // зависала на скелетоне навсегда.
+    if (controller.value.status == PagingStatus.loadingFirstPage) {
+      controller.error = 'reload';
+    }
+    controller.refresh();
   }
 
   void gridViewApibirPage(ApiPagingParams nextPageMarker) {

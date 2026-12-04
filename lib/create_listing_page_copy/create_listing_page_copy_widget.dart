@@ -337,11 +337,17 @@ class _CreateListingPageCopyWidgetState
     String? newListingId;
     try {
       String? sellerName;
-      final sellerRows = await UserTable().querySingleRow(
-        queryFn: (q) => q.eqOrNull('id', currentUserUid),
-      );
-      if (sellerRows.isNotEmpty) {
-        sellerName = sellerRows.first.name;
+      try {
+        final sellerRows = await UserTable()
+            .querySingleRow(queryFn: (q) => q.eqOrNull('id', currentUserUid))
+            .timeout(const Duration(seconds: 8));
+        if (sellerRows.isNotEmpty) {
+          sellerName = sellerRows.first.name;
+        }
+      } catch (e) {
+        // Имя — необязательное поле: публикацию из-за него не срываем,
+        // страница объявления догрузит имя сама.
+        debugPrint('Seller name lookup failed: $e');
       }
 
       final data = {

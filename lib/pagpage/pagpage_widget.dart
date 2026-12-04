@@ -167,11 +167,19 @@ class _PagpageWidgetState extends State<PagpageWidget> {
   /// Ошибка сети или таймаут → исключение (экран «Не удалось загрузить»),
   /// а не null (это значит «Объявление не найдено»).
   Future<ListingsRow?> _loadListing() async {
-    final rows = await ListingsTable()
-        .querySingleRow(
-          queryFn: (q) => q.eqOrNull('id', widget.idproductpage),
-        )
-        .timeout(_loadTimeout);
+    List<ListingsRow> rows;
+    try {
+      rows = await ListingsTable()
+          .querySingleRow(
+            queryFn: (q) => q.eqOrNull('id', widget.idproductpage),
+          )
+          .timeout(_loadTimeout);
+    } on PostgrestException catch (e) {
+      // id не в формате uuid (битая ссылка/пуш) — это «не найдено»,
+      // а не ошибка сети: «Повторить» тут не поможет.
+      if (e.code == '22P02') return null;
+      rethrow;
+    }
     final listing = rows.isNotEmpty ? rows.first : null;
     final hasUserName = listing?.userName?.trim().isNotEmpty ?? false;
     final userId = listing?.userId;

@@ -66,6 +66,10 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
 
     _pagingController = PagingController<int, ListingsRow>(firstPageKey: 0)
       ..addPageRequestListener(_onPageRequest);
+
+    _model.loadRecentSearches().then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -227,6 +231,13 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
     // Новое «поколение»: ответы на старые запросы будут отброшены,
     // чтобы они не подмешивались в новую выдачу.
     _searchGeneration++;
+    // Пока грузится первая страница, refresh() не меняет состояние (оно
+    // равно прежнему) — сетка не попросила бы страницу заново, а старый
+    // ответ мы отбрасываем, и спиннер крутился бы вечно. Сначала уводим
+    // состояние в другое, тогда refresh() точно запустит новый запрос.
+    if (_pagingController.value.status == PagingStatus.loadingFirstPage) {
+      _pagingController.error = 'reload';
+    }
     _pagingController.refresh();
   }
 
@@ -515,7 +526,10 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
                   ),
                 ),
                 InkWell(
-                  onTap: () => setState(() => _model.recentSearches.clear()),
+                  onTap: () {
+                    setState(() => _model.recentSearches.clear());
+                    _model.saveRecentSearches();
+                  },
                   child: Text(
                     FFLocalizations.of(context).getText('srchclr1'),
                     style: theme.bodySmall.override(
@@ -534,8 +548,10 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
                   _model.textController?.text = term;
                   _runSearch(term);
                 },
-                onRemove: () =>
-                    setState(() => _model.recentSearches.remove(term)),
+                onRemove: () {
+                  setState(() => _model.recentSearches.remove(term));
+                  _model.saveRecentSearches();
+                },
               ),
             ),
             const SizedBox(height: 24.0),
