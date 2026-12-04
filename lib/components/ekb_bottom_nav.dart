@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
@@ -42,9 +40,9 @@ class EkbBottomNavBar extends StatelessWidget {
   static const _inactive = Color(0xFF374151);
   static const _barHeight = 62.0;
 
-  // iOS-style liquid glass tokens (reduced blur on iOS for GPU stability)
-  static const _glassBlur = 36.0;
-  static const _glassBlurIOS = 18.0;
+  // Светлая «стеклянная» заливка. Размытия нет: меню стоит под лентой
+  // (extendBody: false), размывать за ним нечего, а проход размытия на
+  // каждом кадре прокрутки тормозил дешёвые Android.
   static const _glassTintTop = Color(0xFFF9F9FB);
   static const _glassTintBottom = Color(0xFFEFEFF4);
 
@@ -52,7 +50,6 @@ class EkbBottomNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final bottomPad = MediaQuery.paddingOf(context).bottom;
     final useHeavyBlur = !kIsWeb && defaultTargetPlatform != TargetPlatform.iOS;
-    final blurSigma = useHeavyBlur ? _glassBlur : _glassBlurIOS;
 
     final barContent = DecoratedBox(
       decoration: BoxDecoration(
@@ -151,20 +148,7 @@ class EkbBottomNavBar extends StatelessWidget {
       ),
     );
 
-    if (!useHeavyBlur) {
-      return barContent;
-    }
-
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: blurSigma,
-          sigmaY: blurSigma,
-          tileMode: TileMode.clamp,
-        ),
-        child: barContent,
-      ),
-    );
+    return barContent;
   }
 }
 

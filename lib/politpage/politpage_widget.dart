@@ -351,10 +351,27 @@ class _PolitpageWidgetState extends State<PolitpageWidget> {
                   _buildSectionHeader(theme, '7. Контакты'),
                   InkWell(
                     onTap: () async {
-                      final uri = Uri.parse('mailto:suyun.46.kg@gmail.com');
-                      if (await canLaunchUrl(uri)) {
-                        await launchUrl(uri);
-                      }
+                      // canLaunchUrl для mailto на Android 11+ без <queries>
+                      // всегда false — тап молчал. Открываем напрямую, а
+                      // если почты нет — копируем адрес.
+                      const email = 'suyun.46.kg@gmail.com';
+                      var opened = false;
+                      try {
+                        opened = await launchUrl(
+                            Uri(scheme: 'mailto', path: email));
+                      } catch (_) {}
+                      if (opened || !mounted) return;
+                      await Clipboard.setData(
+                          const ClipboardData(text: email));
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        behavior: SnackBarBehavior.floating,
+                        content: Text(
+                            FFLocalizations.of(context).getVariableText(
+                          ruText: 'Почта скопирована: $email',
+                          kyText: 'Почта көчүрүлдү: $email',
+                        )),
+                      ));
                     },
                     borderRadius: BorderRadius.circular(8.0),
                     child: Padding(

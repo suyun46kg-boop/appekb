@@ -97,6 +97,10 @@ class _WelcomeWidgetState extends State<WelcomeWidget>
         await PushNotificationService.requestPermission();
         _notificationPromptDone = true;
       }
+    } catch (e) {
+      // Без catch человек застревал на приветствии: «Продолжить» каждый раз
+      // упирался в ту же ошибку и не пускал на главную.
+      debugPrint('notification permission request failed: $e');
     } finally {
       if (mounted) setState(() => _requestingPermission = false);
     }

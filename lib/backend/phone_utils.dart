@@ -47,12 +47,20 @@ class RuPhoneInputFormatter extends TextInputFormatter {
     var before =
         newValue.text.substring(0, caret).replaceAll(_nonDigit, '').length;
     final oldDigits = oldValue.text.replaceAll(_nonDigit, '');
-    // Стёрли только разделитель — стираем цифру перед курсором.
-    if (newValue.text.length < oldValue.text.length &&
+    // Стёрли только разделитель (не выделение) — стираем цифру перед курсором.
+    if (oldValue.selection.isCollapsed &&
+        newValue.text.length < oldValue.text.length &&
         digits == oldDigits &&
         before > 0) {
       digits = digits.substring(0, before - 1) + digits.substring(before);
       before--;
+    }
+    // Номер уже полный, а цифру вписали не в конец — оставляем как было,
+    // иначе молча пропадала другая цифра (у 8-800 — первая).
+    if (oldDigits.length >= 10 &&
+        digits.length > 10 &&
+        before < digits.length) {
+      return oldValue;
     }
     // Вставка номера целиком с 8/7 впереди.
     if (digits.length == 11 && (digits[0] == '7' || digits[0] == '8')) {

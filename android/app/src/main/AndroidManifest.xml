@@ -5,7 +5,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <!-- Фото выбираются через системный выбор фото (image_picker), доступ ко
+         всей галерее не нужен; Google Play требует его не запрашивать.
+         tools:node="remove" — чтобы разрешение не вернул манифест плагина. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove"/>
 
     <queries>
         <intent>

@@ -1,8 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '/flutter_flow/flutter_flow_util.dart';
 import '/services/app_update_service.dart';
 import '/theme/ekb_typography.dart';
+
+/// Открывает приложение магазина (Play / App Store), а не его веб-страницу
+/// во встроенном браузере. Ошибку не пробрасываем — окно должно закрыться.
+Future<void> _openStore(String url) async {
+  try {
+    final uri = Uri.parse(url);
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      await launchUrl(uri);
+    }
+  } catch (e) {
+    debugPrint('store open failed: $e');
+  }
+}
 
 class AppForceUpdateScreen extends StatelessWidget {
   const AppForceUpdateScreen({
@@ -63,7 +77,7 @@ class AppForceUpdateScreen extends StatelessWidget {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () => launchURL(result.storeUrl),
+                    onPressed: () => _openStore(result.storeUrl),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.white,
                       foregroundColor: const Color(0xFF1A56DB),
@@ -138,7 +152,7 @@ class AppUpdateDialog {
             if (result.storeUrl.isNotEmpty)
               TextButton(
                 onPressed: () async {
-                  await launchURL(result.storeUrl);
+                  await _openStore(result.storeUrl);
                   if (dialogContext.mounted) {
                     Navigator.of(dialogContext).pop();
                   }

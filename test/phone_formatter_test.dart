@@ -60,4 +60,24 @@ void main() {
     final r = _fmt(_v('(908) 919-79-09'), _v('(908) 919-79-091'));
     expect(r.text, '(908) 919-79-09');
   });
+
+  test('digit typed into the middle of a full number is rejected', () {
+    final r = _fmt(_v('(908) 919-79-09', 7), _v('(908) 9519-79-09', 8));
+    expect(r.text, '(908) 919-79-09');
+  });
+
+  test('8-800 number: insert in the middle keeps the leading 8', () {
+    final r = _fmt(_v('(800) 555-35-35', 3), _v('(8010) 555-35-35', 4));
+    expect(r.text, '(800) 555-35-35');
+  });
+
+  test('deleting a selected separator range keeps all digits', () {
+    const old = TextEditingValue(
+      text: '(908) 919-79-09',
+      selection: TextSelection(baseOffset: 4, extentOffset: 6),
+    );
+    final r = _fmt(old, _v('(908919-79-09', 4));
+    expect(r.text, '(908) 919-79-09');
+    expect(r.selection.baseOffset, 4);
+  });
 }
