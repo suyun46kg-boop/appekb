@@ -67,7 +67,11 @@ class _DbddWidgetState extends State<DbddWidget> {
 
   /// Баннеры не загрузились за все попытки — вернём их при обновлении ленты.
   bool _carouselFailed = false;
-  Map<int, int> _categoryCounts = const {};
+  // Живут, пока живо приложение: главная пересоздаётся при каждой смене
+  // вкладки, и без этого счётчики и баннер мигали и грузились заново.
+  static Map<int, int> _lastCategoryCounts = const {};
+  static List<CaruselRow>? _lastCarousel;
+  Map<int, int> _categoryCounts = _lastCategoryCounts;
 
   static const _bg = Colors.white;
   static const _blue = EkbTypography.brandBlue;
@@ -139,7 +143,9 @@ class _DbddWidgetState extends State<DbddWidget> {
   void initState() {
     super.initState();
     _model = createModel(context, () => DbddModel());
-    _carouselFuture = _loadCarousel();
+    final cachedSlides = _lastCarousel;
+    _carouselFuture =
+        cachedSlides != null ? Future.value(cachedSlides) : _loadCarousel();
     // Counts are a nice-to-have: let the feed's first page go first.
     _model.firstNetworkPage.future
         .timeout(const Duration(seconds: 6), onTimeout: () {})
@@ -156,6 +162,7 @@ class _DbddWidgetState extends State<DbddWidget> {
       try {
         final rows = await CaruselTable().queryRows(queryFn: (q) => q);
         debugPrint('carousel loaded: ${rows.length} slides');
+        _lastCarousel = rows;
         return rows;
       } catch (e) {
         debugPrint('carousel load failed (attempt $i/$attempts): $e');
@@ -187,7 +194,7 @@ class _DbddWidgetState extends State<DbddWidget> {
               (row['root_id'] as num).toInt(): (row['cnt'] as num).toInt(),
         };
         if (!mounted) return;
-        setState(() => _categoryCounts = counts);
+        setState(() => _categoryCounts = _lastCategoryCounts = counts);
         return;
       }
     } catch (e) {
@@ -227,12 +234,11 @@ class _DbddWidgetState extends State<DbddWidget> {
       }));
 
       if (!mounted) return;
-      setState(() {
-        _categoryCounts = {
-          for (final e in entries)
-            if (e != null) e.key: e.value,
-        };
-      });
+      final counts = {
+        for (final e in entries)
+          if (e != null) e.key: e.value,
+      };
+      setState(() => _categoryCounts = _lastCategoryCounts = counts);
     } catch (e) {
       // Без счётчиков плитки просто остаются без цифр.
       debugPrint('category counts failed: $e');
@@ -930,6 +936,7 @@ class _DbddWidgetState extends State<DbddWidget> {
         constraints: BoxConstraints(maxWidth: maxBannerWidth),
         child: FutureBuilder<List<CaruselRow>>(
           future: _carouselFuture,
+          initialData: _lastCarousel,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               // Все попытки упали — не держим вечный скелетон.

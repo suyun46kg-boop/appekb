@@ -287,7 +287,10 @@ class _PagpageWidgetState extends State<PagpageWidget> {
       [BuildContext? buttonContext]) async {
     final title = valueOrDefault<String>(
         listing.title, FFLocalizations.of(context).getText('c5j5d6pi'));
-    final price = formatListingPriceLabel(context, listing.price);
+    // Без цены — делимся просто названием (как в карточке ленты).
+    final price = isNegotiatedPrice(listing.price)
+        ? ''
+        : formatListingPriceLabel(context, listing.price);
 
     Rect? originRect;
     final targetContext = buttonContext ?? context;
@@ -381,7 +384,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                     _showReportReasons(listing);
                   },
                 ),
-                if (!isOwnListing && sellerId.isNotEmpty)
+                if (!isOwnListing && sellerId.isNotEmpty && !_sellerBlocked)
                   ListTile(
                     leading: const Icon(Icons.block_rounded,
                         color: Color(0xFFDC2626)),
@@ -541,6 +544,8 @@ class _PagpageWidgetState extends State<PagpageWidget> {
   }
 
   void _openFullscreenImage(String? imageUrl, int? categoryId) {
+    // Нет фото — не открываем чёрный экран с той же заглушкой.
+    if ((imageUrl ?? '').trim().isEmpty) return;
     Navigator.of(context).push(
       PageRouteBuilder(
         opaque: false,
@@ -1493,16 +1498,20 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                                 height: 1.25,
                               ),
                             ),
-                            const SizedBox(height: 12),
-                            Text(
-                              formatListingPriceLabel(context, listing.price),
-                              style: GoogleFonts.inter(
-                                fontSize: 32,
-                                fontWeight: FontWeight.w800,
-                                color: _blue,
-                                letterSpacing: -0.3,
+                            // Нет цены — строку не показываем, как в ленте.
+                            if (!isNegotiatedPrice(listing.price)) ...[
+                              const SizedBox(height: 12),
+                              Text(
+                                formatListingPriceLabel(
+                                    context, listing.price),
+                                style: GoogleFonts.inter(
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.w800,
+                                  color: _blue,
+                                  letterSpacing: -0.3,
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                         const SizedBox(height: 16),
@@ -1667,16 +1676,19 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                           height: 1.3,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        formatListingPriceLabel(context, listing.price),
-                        style: GoogleFonts.inter(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          color: _blue,
-                          letterSpacing: -0.5,
+                      // Нет цены — строку не показываем, как в ленте.
+                      if (!isNegotiatedPrice(listing.price)) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          formatListingPriceLabel(context, listing.price),
+                          style: GoogleFonts.inter(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w800,
+                            color: _blue,
+                            letterSpacing: -0.5,
+                          ),
                         ),
-                      ),
+                      ],
                       const SizedBox(height: 16),
                       Wrap(
                         spacing: 8,
@@ -1793,10 +1805,15 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                 }
 
                 final phone = listing.phonnumber ?? '';
-                final publishedAt = listing.createdAt != null
+                final created = listing.createdAt;
+                final publishedAt = created != null
                     ? dateTimeFormat(
-                        'd MMM, HH:mm',
-                        listing.createdAt,
+                        // Год показываем, если объявление не этого года —
+                        // иначе старое выглядело свежим.
+                        created.year == DateTime.now().year
+                            ? 'd MMM, HH:mm'
+                            : 'd MMM y, HH:mm',
+                        created,
                         locale: FFLocalizations.of(context).languageCode,
                       )
                     : FFLocalizations.of(context).getText('pgno01');

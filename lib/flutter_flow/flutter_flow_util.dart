@@ -43,16 +43,12 @@ bool isNegotiatedPriceText(String? priceText) {
 }
 
 /// "150000" -> "150 000" (non-breaking spaces, so the price never wraps).
-String _groupPriceDigits(num value) {
-  final whole = value == value.roundToDouble();
-  final text = whole ? value.toStringAsFixed(0) : value.toStringAsFixed(2);
-  final parts = text.split('.');
-  final grouped = parts[0].replaceAllMapped(
-    RegExp(r'\B(?=(\d{3})+(?!\d))'),
-    (_) => ' ',
-  );
-  return parts.length > 1 ? '$grouped,${parts[1]}' : grouped;
-}
+/// Цена — только целые рубли: копейки из старых данных отбрасываются.
+String groupPriceDigits(num value) =>
+    value.truncateToDouble().toStringAsFixed(0).replaceAllMapped(
+          RegExp(r'\B(?=(\d{3})+(?!\d))'),
+          (_) => '\u00A0',
+        );
 
 String _priceWithCurrency(BuildContext context, String amount) =>
     '$amount ${FFLocalizations.of(context).getText('gf7pmm28')}';
@@ -61,7 +57,7 @@ String formatListingPriceLabel(BuildContext context, num? price) {
   if (isNegotiatedPrice(price)) {
     return FFLocalizations.of(context).getText('priceneg');
   }
-  return _priceWithCurrency(context, _groupPriceDigits(price!));
+  return _priceWithCurrency(context, groupPriceDigits(price!));
 }
 
 String formatListingPriceLabelFromText(BuildContext context, String? priceText) {
@@ -71,7 +67,7 @@ String formatListingPriceLabelFromText(BuildContext context, String? priceText) 
   final raw = priceText!.trim();
   final parsed = num.tryParse(raw.replaceAll(',', '.'));
   return _priceWithCurrency(
-      context, parsed != null ? _groupPriceDigits(parsed) : raw);
+      context, parsed != null ? groupPriceDigits(parsed) : raw);
 }
 
 /// Short publication date for listing cards: "Сегодня", "Вчера", "3 дн.", "12.10".

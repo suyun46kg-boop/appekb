@@ -180,15 +180,18 @@ class _FavoritesWidgetState extends State<FavoritesWidget> {
                               color: _text,
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            formatListingPriceLabel(context, listing.price),
-                            style: GoogleFonts.inter(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: _blue,
+                          // Нет цены — строку не показываем, как в ленте.
+                          if (!isNegotiatedPrice(listing.price)) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              formatListingPriceLabel(context, listing.price),
+                              style: GoogleFonts.inter(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: _blue,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                       Row(
