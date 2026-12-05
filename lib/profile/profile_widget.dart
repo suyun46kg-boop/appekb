@@ -328,6 +328,7 @@ class _ProfileWidgetState extends State<ProfileWidget> {
                 // историю поиска, чтобы они не достались следующему.
                 await PushNotificationService.unlinkDeviceToken();
                 await Searchpage22Model.clearStoredRecentSearches();
+                if (!context.mounted) return;
                 try {
                   GoRouter.of(context).prepareAuthEvent();
                   await authManager.signOut();
