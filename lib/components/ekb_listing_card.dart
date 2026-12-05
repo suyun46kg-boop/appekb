@@ -72,7 +72,8 @@ class EkbListingCard extends StatefulWidget {
       id: row.id ?? '0',
       title: row.title,
       description: row.description,
-      priceText: row.price?.toStringAsFixed(0),
+      // Отбрасываем копейки, а не округляем — как на остальных экранах.
+      priceText: row.price?.truncateToDouble().toStringAsFixed(0),
       imageUrl: row.img,
       publishedAt: row.createdAt,
       categoryId: row.categoryId,

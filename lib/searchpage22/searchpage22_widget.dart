@@ -67,6 +67,9 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
     _pagingController = PagingController<int, ListingsRow>(firstPageKey: 0)
       ..addPageRequestListener(_onPageRequest);
 
+    // Заблокировали продавца из результата поиска — убираем его объявления.
+    ModerationService.revision.addListener(_applyBlockFilter);
+
     _model.loadRecentSearches().then((_) {
       if (mounted) setState(() {});
     });
@@ -74,6 +77,7 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
 
   @override
   void dispose() {
+    ModerationService.revision.removeListener(_applyBlockFilter);
     EasyDebounce.cancel('searchpage22_query');
     _model.textFieldFocusNode?.removeListener(_onSearchFocusChange);
     _pagingController.dispose();
@@ -244,6 +248,25 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
   /// Растёт при каждой перезагрузке выдачи (новый запрос, фильтр, сортировка).
   int _searchGeneration = 0;
 
+  void _applyBlockFilter() {
+    final items = _pagingController.itemList;
+    final blocked = ModerationService.blockedIdsNow;
+    if (items == null || blocked.isEmpty) return;
+    final visible = items
+        .where((row) => !blocked.contains(row.userId ?? ''))
+        .toList();
+    if (visible.length == items.length) return;
+    if (visible.isEmpty && _pagingController.nextPageKey != null) {
+      _reloadResults();
+      return;
+    }
+    _pagingController.value = PagingState<int, ListingsRow>(
+      itemList: visible,
+      nextPageKey: _pagingController.nextPageKey,
+      error: _pagingController.error,
+    );
+  }
+
   Future<void> _onPageRequest(int offset) async {
     final generation = _searchGeneration;
     bool isStale() => !mounted || generation != _searchGeneration;
@@ -268,6 +291,12 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
                   !blocked.contains(userId);
             }).toList();
       final isLastPage = page.length < _pageSize;
+      // Вся страница от заблокированного продавца — сразу берём следующую,
+      // иначе выдача показала бы «ничего не найдено».
+      if (visible.isEmpty && !isLastPage) {
+        await _onPageRequest(offset + page.length);
+        return;
+      }
       if (isLastPage) {
         _pagingController.appendLastPage(visible);
       } else {

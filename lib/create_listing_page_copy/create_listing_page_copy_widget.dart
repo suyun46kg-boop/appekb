@@ -108,7 +108,10 @@ class _CreateListingPageCopyWidgetState
         _model.opisanifildTextController!.text = listing.description ?? '';
         _model.pricefildTextController!.text =
             listing.price != null && listing.price! > 0
-                ? _PriceInputFormatter.format(listing.price!.toStringAsFixed(0))
+                // Отбрасываем копейки (не округляем): иначе сохранение без
+                // правки цены меняло её в базе на 1 ₽.
+                ? _PriceInputFormatter.format(
+                    listing.price!.truncateToDouble().toStringAsFixed(0))
                 : '';
         _model.numberfildTextController!.text =
             formatPhoneMask(phoneDigits10(listing.phonnumber ?? ''));

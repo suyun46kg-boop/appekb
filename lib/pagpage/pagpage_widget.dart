@@ -1286,7 +1286,11 @@ class _PagpageWidgetState extends State<PagpageWidget> {
           return const SizedBox.shrink();
         }
 
-        final items = snapshot.data ?? [];
+        // Сразу после «Заблокировать» убираем его объявления и отсюда.
+        final blocked = ModerationService.blockedIdsNow;
+        final items = (snapshot.data ?? const <ListingsRow>[])
+            .where((row) => !blocked.contains(row.userId ?? ''))
+            .toList();
         if (items.isEmpty) {
           return const SizedBox.shrink();
         }

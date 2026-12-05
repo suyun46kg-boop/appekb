@@ -33,6 +33,19 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
     unawaited(ModerationService.getBlockedUserIds());
   }
 
+  /// Перезапуск ленты с первой страницы (её пропустит рекурсия, если она
+  /// вся от заблокированных). Старые ответы отбрасываются; во время первой
+  /// загрузки refresh() сам по себе ничего не менял бы — см. Поиск, круг 5.
+  void _restartFeed() {
+    final controller = gridViewPagingController2;
+    if (controller == null) return;
+    _feedGeneration++;
+    if (controller.value.status == PagingStatus.loadingFirstPage) {
+      controller.error = 'reload';
+    }
+    controller.refresh();
+  }
+
   void _applyBlockFilter() {
     final controller = gridViewPagingController2;
     final items = controller?.itemList;
@@ -40,7 +53,7 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
     final visible = ModerationService.withoutBlocked(items);
     if (visible.length == items.length) return;
     if (visible.isEmpty && controller.nextPageKey != null) {
-      controller.refresh();
+      _restartFeed();
       return;
     }
     controller.value = PagingState<ApiPagingParams, dynamic>(
@@ -75,8 +88,6 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
   /// so lower-priority requests such as category counts can wait for it.
   final Completer<void> firstNetworkPage = Completer<void>();
 
-  /// How many items were shown from [FeedCache] before the network answered.
-  int _seededFromCache = 0;
 
   /// id объявлений, показанных из кэша. Считаем по id, а не по количеству:
   /// часть кэша могла быть скрыта (заблокированные продавцы), и тогда
@@ -122,7 +133,11 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
     final cached = FeedCache.items;
 
     // No saved feed (first launch) — behave as before: skeleton, then page 0.
-    if (cached == null || cached.isEmpty) {
+    // Так же, если весь кэш — от заблокированных: иначе пустой список с
+    // «есть ещё» показал бы «объявлений нет» и не стал бы грузить дальше.
+    if (cached == null ||
+        cached.isEmpty ||
+        ModerationService.withoutBlocked(cached).isEmpty) {
       return PagingController<ApiPagingParams, dynamic>(
         firstPageKey: firstKey,
         invisibleItemsThreshold: _prefetchItems,
@@ -130,7 +145,6 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
     }
 
     // Saved feed — show it right away, refresh page 0 quietly.
-    _seededFromCache = cached.length;
     _seededIds = cached.map(_idOf).toSet();
     final controller = PagingController<ApiPagingParams, dynamic>.fromValue(
       PagingState<ApiPagingParams, dynamic>(
@@ -152,8 +166,11 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
     Function(ApiPagingParams) query,
     ApiPagingParams firstKey,
   ) async {
+    final generation = _feedGeneration;
     try {
       final response = await _fetch(query, firstKey);
+      // Пока ждали, ленту перезапустили — этот ответ уже не нужен.
+      if (generation != _feedGeneration) return;
       final fresh = _itemsOf(response);
       final controller = gridViewPagingController2;
       if (controller == null || fresh.isEmpty) return;
@@ -163,6 +180,11 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
       final scrolledPast =
           current.any((item) => !_seededIds.contains(_idOf(item)));
       if (!scrolledPast) {
+        if (ModerationService.withoutBlocked(fresh).isEmpty &&
+            fresh.length >= glavniapiPageSize) {
+          _restartFeed();
+          return;
+        }
         // Still only the saved page on screen — swap it for the fresh one.
         controller.value = PagingState<ApiPagingParams, dynamic>(
           itemList: ModerationService.withoutBlocked(fresh),
@@ -209,8 +231,12 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
       );
       final fresh = _itemsOf(response);
       unawaited(FeedCache.save(fresh));
-      _seededFromCache = 0;
       _seededIds = const {};
+      if (ModerationService.withoutBlocked(fresh).isEmpty &&
+          fresh.length >= glavniapiPageSize) {
+        _restartFeed();
+        return true;
+      }
       // Ответы на запросы старой ленты (ещё в пути) больше не дописываются.
       _feedGeneration++;
       controller.value = PagingState<ApiPagingParams, dynamic>(

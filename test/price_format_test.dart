@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:ekbkyrgyzdar/backend/supabase/supabase.dart';
+import 'package:ekbkyrgyzdar/components/ekb_listing_card.dart';
 import 'package:ekbkyrgyzdar/flutter_flow/flutter_flow_util.dart';
 
 void main() {
@@ -20,5 +22,10 @@ void main() {
     expect(isNegotiatedPrice(null), isTrue);
     expect(isNegotiatedPrice(0), isTrue);
     expect(isNegotiatedPrice(1), isFalse);
+  });
+
+  test('listing card drops kopecks the same way (no rounding up)', () {
+    final card = EkbListingCard.fromListingsRow(ListingsRow({'price': 1500.99}));
+    expect(card.priceText, '1500');
   });
 }
