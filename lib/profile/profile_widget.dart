@@ -323,26 +323,28 @@ class _ProfileWidgetState extends State<ProfileWidget> {
         onPressed: _loggingOut
             ? null
             : () async {
+                // Роутер берём сразу: если за время ожидания человек уйдёт
+                // на другую вкладку, экран профиля закроется, но выход из
+                // аккаунта всё равно должен произойти.
+                final router = GoRouter.of(context);
                 safeSetState(() => _loggingOut = true);
                 // Пока сессия жива — отвязываем токен пушей и стираем
                 // историю поиска, чтобы они не достались следующему.
                 await PushNotificationService.unlinkDeviceToken();
                 await Searchpage22Model.clearStoredRecentSearches();
-                if (!context.mounted) return;
                 try {
-                  GoRouter.of(context).prepareAuthEvent();
+                  router.prepareAuthEvent();
                   await authManager.signOut();
                 } catch (e) {
                   debugPrint('Error during logout: $e');
                 }
-                if (!context.mounted) return;
                 try {
-                  GoRouter.of(context).clearRedirectLocation();
+                  router.clearRedirectLocation();
                 } catch (_) {}
-
                 FFAppState().hh1 = false;
-                safeSetState(() => _loggingOut = false);
 
+                if (!context.mounted) return;
+                safeSetState(() => _loggingOut = false);
                 context.goNamedAuth(DbddWidget.routeName, context.mounted);
               },
         icon: const Icon(Icons.logout_rounded, size: 20),

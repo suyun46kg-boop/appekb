@@ -27,6 +27,12 @@ class TovarypocategoyModel extends FlutterFlowModel<TovarypocategoyWidget> {
     if (controller == null || items == null) return;
     final visible = ModerationService.withoutBlocked(items);
     if (visible.length == items.length) return;
+    // Скрыли всё, что было на экране, — перезапрашиваем ленту, иначе она
+    // осталась бы пустой навсегда.
+    if (visible.isEmpty && controller.nextPageKey != null) {
+      refreshGrid();
+      return;
+    }
     controller.value = PagingState<ApiPagingParams, dynamic>(
       itemList: visible,
       nextPageKey: controller.nextPageKey,
@@ -104,17 +110,22 @@ class TovarypocategoyModel extends FlutterFlowModel<TovarypocategoyWidget> {
               [])
           .toList() as List;
       final newNumItems = nextPageMarker.numItems + pageItems.length;
-      gridViewPagingController?.appendPage(
-        // Заблокированных скрываем; следующий offset — по всей странице.
-        ModerationService.withoutBlocked(pageItems),
-        (pageItems.length >= glavniapiPageSize)
-            ? ApiPagingParams(
-                nextPageNumber: nextPageMarker.nextPageNumber + 1,
-                numItems: newNumItems,
-                lastResponse: gridViewApibirResponse,
-              )
-            : null,
-      );
+      // Заблокированных скрываем; следующий offset — по всей странице.
+      final visible = ModerationService.withoutBlocked(pageItems);
+      final nextKey = (pageItems.length >= glavniapiPageSize)
+          ? ApiPagingParams(
+              nextPageNumber: nextPageMarker.nextPageNumber + 1,
+              numItems: newNumItems,
+              lastResponse: gridViewApibirResponse,
+            )
+          : null;
+      // Вся страница от заблокированного продавца (спамер забил категорию) —
+      // сразу берём следующую, иначе лента показала бы «объявлений нет».
+      if (visible.isEmpty && nextKey != null) {
+        gridViewApibirPage(nextKey);
+        return;
+      }
+      gridViewPagingController?.appendPage(visible, nextKey);
     }).catchError((Object error) {
       if (generation != _requestGeneration) return;
       gridViewPagingController?.error = error;

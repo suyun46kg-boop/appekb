@@ -39,6 +39,10 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
     if (controller == null || items == null) return;
     final visible = ModerationService.withoutBlocked(items);
     if (visible.length == items.length) return;
+    if (visible.isEmpty && controller.nextPageKey != null) {
+      controller.refresh();
+      return;
+    }
     controller.value = PagingState<ApiPagingParams, dynamic>(
       itemList: visible,
       nextPageKey: controller.nextPageKey,
@@ -73,6 +77,11 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
 
   /// How many items were shown from [FeedCache] before the network answered.
   int _seededFromCache = 0;
+
+  /// id объявлений, показанных из кэша. Считаем по id, а не по количеству:
+  /// часть кэша могла быть скрыта (заблокированные продавцы), и тогда
+  /// подсчёт по длине выбрасывал объявления второй страницы.
+  Set<Object?> _seededIds = const {};
 
   void _markFirstNetworkPage() {
     if (!firstNetworkPage.isCompleted) firstNetworkPage.complete();
@@ -122,6 +131,7 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
 
     // Saved feed — show it right away, refresh page 0 quietly.
     _seededFromCache = cached.length;
+    _seededIds = cached.map(_idOf).toSet();
     final controller = PagingController<ApiPagingParams, dynamic>.fromValue(
       PagingState<ApiPagingParams, dynamic>(
         itemList: ModerationService.withoutBlocked(List<dynamic>.from(cached)),
@@ -150,7 +160,9 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
       unawaited(FeedCache.save(fresh));
 
       final current = controller.itemList ?? const [];
-      if (current.length <= _seededFromCache) {
+      final scrolledPast =
+          current.any((item) => !_seededIds.contains(_idOf(item)));
+      if (!scrolledPast) {
         // Still only the saved page on screen — swap it for the fresh one.
         controller.value = PagingState<ApiPagingParams, dynamic>(
           itemList: ModerationService.withoutBlocked(fresh),
@@ -168,9 +180,9 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
         controller.value = PagingState<ApiPagingParams, dynamic>(
           itemList: [
             ...ModerationService.withoutBlocked(fresh),
-            ...current
-                .skip(_seededFromCache)
-                .where((item) => !freshIds.contains(_idOf(item))),
+            ...current.where((item) =>
+                !_seededIds.contains(_idOf(item)) &&
+                !freshIds.contains(_idOf(item))),
           ],
           nextPageKey: controller.nextPageKey,
           error: controller.error,
@@ -198,6 +210,7 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
       final fresh = _itemsOf(response);
       unawaited(FeedCache.save(fresh));
       _seededFromCache = 0;
+      _seededIds = const {};
       // Ответы на запросы старой ленты (ещё в пути) больше не дописываются.
       _feedGeneration++;
       controller.value = PagingState<ApiPagingParams, dynamic>(
@@ -245,16 +258,20 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
                 !shownIds.contains(_idOf(item)) &&
                 !ModerationService.isFromBlockedSeller(item))
             .toList();
-        gridViewPagingController2?.appendPage(
-          newItems,
-          (pageItems.length >= glavniapiPageSize)
-              ? ApiPagingParams(
-                  nextPageNumber: nextPageMarker.nextPageNumber + 1,
-                  numItems: newNumItems,
-                  lastResponse: gridViewGlavniapiResponse,
-                )
-              : null,
-        );
+        final nextKey = (pageItems.length >= glavniapiPageSize)
+            ? ApiPagingParams(
+                nextPageNumber: nextPageMarker.nextPageNumber + 1,
+                numItems: newNumItems,
+                lastResponse: gridViewGlavniapiResponse,
+              )
+            : null;
+        // Вся страница — повторы или заблокированные: берём следующую,
+        // иначе подгрузка остановилась бы.
+        if (newItems.isEmpty && nextKey != null) {
+          gridViewGlavniapiPage2(nextKey);
+          return;
+        }
+        gridViewPagingController2?.appendPage(newItems, nextKey);
       }).catchError((Object error) {
         if (nextPageMarker.numItems == 0) _markFirstNetworkPage();
         if (generation != _feedGeneration) return;

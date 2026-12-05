@@ -24,7 +24,9 @@ class NotificationPermissionSheet extends StatelessWidget {
         24,
         16 + MediaQuery.of(context).padding.bottom,
       ),
-      child: Column(
+      // Альбомная ориентация / крупный шрифт: кнопка «Позже» уезжала за край.
+      child: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
@@ -105,6 +107,7 @@ class NotificationPermissionSheet extends StatelessWidget {
             ),
           ),
         ],
+        ),
       ),
     );
   }

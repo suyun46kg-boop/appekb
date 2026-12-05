@@ -55,7 +55,14 @@ class EkbNavigationRail extends StatelessWidget {
       child: SafeArea(
         top: true,
         bottom: true,
-        child: Column(
+        // Телефон в альбомной ориентации или iPad с открытой клавиатурой:
+        // по высоте всё не помещалось и «Профиль» обрезался — теперь меню
+        // прокручивается. minHeight сохраняет заливку на всю высоту.
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Column(
           children: [
             SizedBox(height: topPad > 0 ? 8 : 16),
             // App brand mark / logo at top
@@ -114,9 +121,11 @@ class EkbNavigationRail extends StatelessWidget {
               label: profileLabel,
               onTap: onProfileTap,
             ),
-            const Spacer(),
             SizedBox(height: bottomPad > 0 ? 8 : 16),
           ],
+              ),
+            ),
+          ),
         ),
       ),
     );
