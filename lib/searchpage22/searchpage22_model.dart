@@ -156,6 +156,15 @@ class Searchpage22Model extends FlutterFlowModel<Searchpage22Widget> {
     } catch (_) {}
   }
 
+  /// При выходе из аккаунта: история поиска не должна достаться
+  /// следующему человеку на этом телефоне.
+  static Future<void> clearStoredRecentSearches() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_recentKey);
+    } catch (_) {}
+  }
+
   Future<void> saveRecentSearches() async {
     try {
       final prefs = await SharedPreferences.getInstance();

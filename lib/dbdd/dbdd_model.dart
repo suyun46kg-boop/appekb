@@ -4,6 +4,7 @@ import '/backend/api_requests/api_calls.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/services/feed_cache.dart';
+import '/services/moderation_service.dart';
 import 'dbdd_widget.dart' show DbddWidget;
 import 'package:flutter/material.dart';
 import 'package:infinite_scroll_pagination/infinite_scroll_pagination.dart';
@@ -25,10 +26,29 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
   Function(ApiPagingParams nextPageMarker)? gridViewApiCall2;
 
   @override
-  void initState(BuildContext context) {}
+  void initState(BuildContext context) {
+    // Заблокированные продавцы: подгружаем список и убираем их объявления
+    // из ленты, как только он изменится (в т.ч. сразу после «Заблокировать»).
+    ModerationService.revision.addListener(_applyBlockFilter);
+    unawaited(ModerationService.getBlockedUserIds());
+  }
+
+  void _applyBlockFilter() {
+    final controller = gridViewPagingController2;
+    final items = controller?.itemList;
+    if (controller == null || items == null) return;
+    final visible = ModerationService.withoutBlocked(items);
+    if (visible.length == items.length) return;
+    controller.value = PagingState<ApiPagingParams, dynamic>(
+      itemList: visible,
+      nextPageKey: controller.nextPageKey,
+      error: controller.error,
+    );
+  }
 
   @override
   void dispose() {
+    ModerationService.revision.removeListener(_applyBlockFilter);
     // Главная пересоздаётся при каждом переключении вкладок — без этого
     // контроллеры баннера копились в памяти.
     pageViewController?.dispose();
@@ -104,7 +124,7 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
     _seededFromCache = cached.length;
     final controller = PagingController<ApiPagingParams, dynamic>.fromValue(
       PagingState<ApiPagingParams, dynamic>(
-        itemList: List<dynamic>.from(cached),
+        itemList: ModerationService.withoutBlocked(List<dynamic>.from(cached)),
         nextPageKey: ApiPagingParams(
           nextPageNumber: 1,
           numItems: cached.length,
@@ -133,7 +153,7 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
       if (current.length <= _seededFromCache) {
         // Still only the saved page on screen — swap it for the fresh one.
         controller.value = PagingState<ApiPagingParams, dynamic>(
-          itemList: fresh,
+          itemList: ModerationService.withoutBlocked(fresh),
           nextPageKey: fresh.length < glavniapiPageSize
               ? null
               : ApiPagingParams(
@@ -147,7 +167,7 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
         final freshIds = fresh.map(_idOf).toSet();
         controller.value = PagingState<ApiPagingParams, dynamic>(
           itemList: [
-            ...fresh,
+            ...ModerationService.withoutBlocked(fresh),
             ...current
                 .skip(_seededFromCache)
                 .where((item) => !freshIds.contains(_idOf(item))),
@@ -181,7 +201,8 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
       // Ответы на запросы старой ленты (ещё в пути) больше не дописываются.
       _feedGeneration++;
       controller.value = PagingState<ApiPagingParams, dynamic>(
-        itemList: fresh,
+        // Скрываем заблокированных, но offset считаем по всей странице.
+        itemList: ModerationService.withoutBlocked(fresh),
         nextPageKey: fresh.length < glavniapiPageSize
             ? null
             : ApiPagingParams(
@@ -219,8 +240,11 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
         // New listings shift offsets, so a page can repeat earlier items.
         final shownIds =
             (gridViewPagingController2?.itemList ?? const []).map(_idOf).toSet();
-        final newItems =
-            pageItems.where((item) => !shownIds.contains(_idOf(item))).toList();
+        final newItems = pageItems
+            .where((item) =>
+                !shownIds.contains(_idOf(item)) &&
+                !ModerationService.isFromBlockedSeller(item))
+            .toList();
         gridViewPagingController2?.appendPage(
           newItems,
           (pageItems.length >= glavniapiPageSize)

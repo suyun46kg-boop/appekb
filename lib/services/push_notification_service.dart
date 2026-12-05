@@ -61,11 +61,21 @@ class PushNotificationService {
     }
   }
 
-  static Future<void> initialize() async {
-    if (_initialized || !DefaultFirebaseOptions.isConfigured || kIsWeb) {
-      return;
-    }
+  static Future<void>? _initializing;
+  static bool _listenersAttached = false;
 
+  /// Один запуск даже при параллельных вызовах (старт приложения +
+  /// запрос разрешения): иначе слушатели вешались дважды и каждый пуш
+  /// показывался и открывался два раза.
+  static Future<void> initialize() {
+    if (_initialized || !DefaultFirebaseOptions.isConfigured || kIsWeb) {
+      return Future.value();
+    }
+    return _initializing ??=
+        _initializeOnce().whenComplete(() => _initializing = null);
+  }
+
+  static Future<void> _initializeOnce() async {
     await bootstrap();
     if (!_bootstrapped) {
       return;
@@ -80,20 +90,47 @@ class PushNotificationService {
     );
     await _setupLocalNotifications();
 
-    FirebaseMessaging.onMessage.listen(_showForegroundNotification);
-    FirebaseMessaging.onMessageOpenedApp.listen(_handleNotificationNavigation);
-    FirebaseMessaging.instance.onTokenRefresh.listen((_) {
-      syncDeviceToken();
-    });
+    if (!_listenersAttached) {
+      _listenersAttached = true;
+      FirebaseMessaging.onMessage.listen(_showForegroundNotification);
+      FirebaseMessaging.onMessageOpenedApp
+          .listen(_handleNotificationNavigation);
+      FirebaseMessaging.instance.onTokenRefresh.listen((_) {
+        syncDeviceToken();
+      });
 
-    SupaFlow.client.auth.onAuthStateChange.listen((_) async {
-      await syncDeviceToken();
-    });
+      SupaFlow.client.auth.onAuthStateChange.listen((_) async {
+        await syncDeviceToken();
+      });
+    }
 
     _initialized = true;
     // Не держим запуск и запрос разрешения на сети — токен уйдёт в фоне.
     unawaited(syncDeviceToken());
     await _handleInitialMessage();
+  }
+
+  /// Перед выходом из аккаунта: отвязываем токен, пока сессия ещё жива.
+  /// После выхода (anon) правила базы уже не дают обновить эту строку —
+  /// токен навсегда оставался за прошлым аккаунтом: пуши шли не тому,
+  /// а подписки на категории переставали синхронизироваться.
+  static Future<void> unlinkDeviceToken() async {
+    if (!_initialized || currentUserUid.isEmpty) return;
+    try {
+      final token =
+          await _messaging.getToken().timeout(const Duration(seconds: 5));
+      if (token == null || token.isEmpty) return;
+      await SupaFlow.client
+          .from('device_tokens')
+          .update({
+            'user_id': null,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('fcm_token', token)
+          .timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint('Failed to unlink push token: $e');
+    }
   }
 
   static Future<void> syncDeviceToken() async {
@@ -411,6 +448,18 @@ class PushNotificationService {
     final message = await _messaging.getInitialMessage();
     if (message != null) {
       _handleNotificationNavigation(message);
+      return;
+    }
+    // Тап по уведомлению, которое показали мы сами (пуш пришёл в открытое
+    // приложение), после того как система выгрузила приложение.
+    try {
+      final details =
+          await _localNotifications.getNotificationAppLaunchDetails();
+      if (details?.didNotificationLaunchApp ?? false) {
+        _handlePayloadNavigation(details!.notificationResponse?.payload);
+      }
+    } catch (e) {
+      debugPrint('Local notification launch details failed: $e');
     }
   }
 
@@ -443,8 +492,24 @@ class PushNotificationService {
       return;
     }
 
-    context.go(route);
+    final target = normalizeRoute(route);
+    try {
+      // Объявление — поверх текущего экрана: «Назад» вернёт туда, где был
+      // человек, а незаконченная форма объявления не пропадёт.
+      if (target.startsWith('/pagpage')) {
+        context.push(target);
+      } else {
+        context.go(target);
+      }
+    } catch (e) {
+      debugPrint('Push navigation failed for "$target": $e');
+    }
   }
+
+  /// Маршрут из рассылки могли ввести без «/» в начале.
+  @visibleForTesting
+  static String normalizeRoute(String route) =>
+      route.startsWith('/') ? route : '/$route';
 
   static String _encodePayload(Map<String, dynamic> data) {
     return data.entries

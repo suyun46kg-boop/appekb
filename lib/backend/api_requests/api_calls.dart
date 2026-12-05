@@ -25,7 +25,9 @@ class ApibirCall {
       params: {
         'limit': glavniapiPageSize,
         'offset': offset,
-        'select': "id,price,title,img,description,created_at,category_id",
+        // user_id — чтобы скрывать объявления заблокированных продавцов.
+        'select':
+            "id,price,title,img,description,created_at,category_id,user_id",
         'category_id': categoryId,
         'order': "created_at.desc",
       },
@@ -60,7 +62,9 @@ class GlavniapiCall {
       params: {
         'limit': glavniapiPageSize,
         'offset': offsetl,
-        'select': "id,price,title,img,description,created_at,category_id",
+        // user_id — чтобы скрывать объявления заблокированных продавцов.
+        'select':
+            "id,price,title,img,description,created_at,category_id,user_id",
         'order': "created_at.desc",
       },
       returnBody: true,

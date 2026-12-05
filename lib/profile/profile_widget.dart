@@ -3,7 +3,9 @@ import '/backend/supabase/supabase.dart';
 import '/dbdd/category_block_background.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
+import '/searchpage22/searchpage22_model.dart';
 import '/services/ekb_image_cache.dart';
+import '/services/push_notification_service.dart';
 import '/theme/ekb_breakpoints.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -310,28 +312,38 @@ class _ProfileWidgetState extends State<ProfileWidget> {
     await authManager.deleteUser(context);
   }
 
+  bool _loggingOut = false;
+
   Widget _logoutButton(BuildContext context) {
     return SizedBox(
       width: double.infinity,
       height: 52,
       child: OutlinedButton.icon(
-        onPressed: () async {
-          try {
-            GoRouter.of(context).prepareAuthEvent();
-            await authManager.signOut();
-          } catch (e) {
-            debugPrint('Error during logout: $e');
-          }
-          if (!context.mounted) return;
-          try {
-            GoRouter.of(context).clearRedirectLocation();
-          } catch (_) {}
+        // Защита от двойного нажатия: два выхода и два перехода.
+        onPressed: _loggingOut
+            ? null
+            : () async {
+                safeSetState(() => _loggingOut = true);
+                // Пока сессия жива — отвязываем токен пушей и стираем
+                // историю поиска, чтобы они не достались следующему.
+                await PushNotificationService.unlinkDeviceToken();
+                await Searchpage22Model.clearStoredRecentSearches();
+                try {
+                  GoRouter.of(context).prepareAuthEvent();
+                  await authManager.signOut();
+                } catch (e) {
+                  debugPrint('Error during logout: $e');
+                }
+                if (!context.mounted) return;
+                try {
+                  GoRouter.of(context).clearRedirectLocation();
+                } catch (_) {}
 
-          FFAppState().hh1 = false;
-          safeSetState(() {});
+                FFAppState().hh1 = false;
+                safeSetState(() => _loggingOut = false);
 
-          context.goNamedAuth(DbddWidget.routeName, context.mounted);
-        },
+                context.goNamedAuth(DbddWidget.routeName, context.mounted);
+              },
         icon: const Icon(Icons.logout_rounded, size: 20),
         label: Text(
           FFLocalizations.of(context).getText('jfhc2a2b' /* Выйти */),

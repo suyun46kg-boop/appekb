@@ -1,6 +1,7 @@
 import '/backend/api_requests/api_calls.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
+import '/services/moderation_service.dart';
 import 'tovarypocategoy_widget.dart' show TovarypocategoyWidget;
 import 'package:flutter/material.dart';
 import 'package:infinite_scroll_pagination/infinite_scroll_pagination.dart';
@@ -14,10 +15,28 @@ class TovarypocategoyModel extends FlutterFlowModel<TovarypocategoyWidget> {
   Function(ApiPagingParams nextPageMarker)? gridViewApiCall;
 
   @override
-  void initState(BuildContext context) {}
+  void initState(BuildContext context) {
+    // Заблокированные продавцы: убираем их объявления из ленты категории.
+    ModerationService.revision.addListener(_applyBlockFilter);
+    ModerationService.getBlockedUserIds();
+  }
+
+  void _applyBlockFilter() {
+    final controller = gridViewPagingController;
+    final items = controller?.itemList;
+    if (controller == null || items == null) return;
+    final visible = ModerationService.withoutBlocked(items);
+    if (visible.length == items.length) return;
+    controller.value = PagingState<ApiPagingParams, dynamic>(
+      itemList: visible,
+      nextPageKey: controller.nextPageKey,
+      error: controller.error,
+    );
+  }
 
   @override
   void dispose() {
+    ModerationService.revision.removeListener(_applyBlockFilter);
     gridViewPagingController?.dispose();
   }
 
@@ -86,7 +105,8 @@ class TovarypocategoyModel extends FlutterFlowModel<TovarypocategoyWidget> {
           .toList() as List;
       final newNumItems = nextPageMarker.numItems + pageItems.length;
       gridViewPagingController?.appendPage(
-        pageItems,
+        // Заблокированных скрываем; следующий offset — по всей странице.
+        ModerationService.withoutBlocked(pageItems),
         (pageItems.length >= glavniapiPageSize)
             ? ApiPagingParams(
                 nextPageNumber: nextPageMarker.nextPageNumber + 1,
