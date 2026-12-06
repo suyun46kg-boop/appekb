@@ -51,7 +51,7 @@ abstract final class BoostShares {
       await prefs.setInt(_timeKey(listingId), now.millisecondsSinceEpoch);
       return next;
     } catch (_) {
-      return 0;
+      return count(listingId);
     }
   }
 }

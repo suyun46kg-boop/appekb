@@ -55,6 +55,10 @@ class _PublishedWidgetState extends State<PublishedWidget>
   String? _reach;
   int _sent = 0;
 
+  /// Второе нажатие, пока окно открыто, на Android закрывает первое —
+  /// не даём засчитать лишнюю отправку.
+  bool _sharing = false;
+
   @override
   void initState() {
     super.initState();
@@ -83,7 +87,8 @@ class _PublishedWidgetState extends State<PublishedWidget>
 
   Future<void> _share(BuildContext buttonContext) async {
     final id = widget.listingId;
-    if (id == null || id.isEmpty) return;
+    if (id == null || id.isEmpty || _sharing) return;
+    _sharing = true;
     HapticFeedback.lightImpact();
     final box = buttonContext.findRenderObject() as RenderBox?;
     final origin =
@@ -106,6 +111,8 @@ class _PublishedWidgetState extends State<PublishedWidget>
       }
     } catch (e) {
       debugPrint('Share error: $e');
+    } finally {
+      _sharing = false;
     }
   }
 

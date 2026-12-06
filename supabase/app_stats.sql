@@ -24,9 +24,13 @@ drop policy if exists "app_stats read" on public.app_stats;
 create policy "app_stats read" on public.app_stats
   for select using (true);
 
+-- Явно открываем чтение для приложения (в новых проектах Supabase
+-- новые таблицы могут быть закрыты для Data API по умолчанию).
+grant select on table public.app_stats to anon, authenticated;
+
 -- Чтобы updated_at обновлялся сам при правке
 create or replace function public.app_stats_touch()
-returns trigger language plpgsql as $$
+returns trigger language plpgsql set search_path = '' as $$
 begin
   new.updated_at := now();
   return new;

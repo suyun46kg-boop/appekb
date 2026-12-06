@@ -32,4 +32,8 @@ void main() {
     expect(s.usersText, '');
     expect(s.hasAnyValue, isFalse);
   });
+
+  test('no Supabase / no table -> null, never throws', () async {
+    expect(await fetchAppStats(), isNull);
+  });
 }

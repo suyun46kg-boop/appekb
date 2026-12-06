@@ -207,14 +207,14 @@ class _AboutWidgetState extends State<AboutWidget> {
       if (stats.usersText.isNotEmpty)
         (
           value: stats.usersText,
-          label: l10n.getVariableText(ruText: 'Нас', kyText: 'Биз'),
+          label: l10n.getVariableText(ruText: 'Скачали приложение', kyText: 'Жүктөп алышты'),
         ),
       if (stats.listingsText.isNotEmpty)
         (
           value: stats.listingsText,
           label: l10n.getVariableText(
             ruText: 'Объявлений',
-            kyText: 'Жарыялар',
+            kyText: 'Жарнамалар',
           ),
         ),
       if (stats.newWeekText.isNotEmpty)
@@ -222,7 +222,7 @@ class _AboutWidgetState extends State<AboutWidget> {
           value: stats.newWeekText,
           label: l10n.getVariableText(
             ruText: 'Новых за неделю',
-            kyText: 'Жаңылар жумада',
+            kyText: 'Жумадагы жаңылар',
           ),
         ),
       if (stats.viewsWeekText.isNotEmpty)
@@ -230,27 +230,37 @@ class _AboutWidgetState extends State<AboutWidget> {
           value: stats.viewsWeekText,
           label: l10n.getVariableText(
             ruText: 'Просмотров за неделю',
-            kyText: 'Көрүүлөр жумада',
+            kyText: 'Жумадагы көрүүлөр',
           ),
         ),
     ];
     if (items.isEmpty) return const SizedBox.shrink();
 
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: items.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 1.55,
-      ),
-      itemBuilder: (context, i) => _statCell(
-        value: items[i].value,
-        label: items[i].label,
-      ),
-    );
+    // Строки по две плитки: высота подстраивается под текст (сетка с
+    // фиксированным соотношением переполнялась на узком экране и при
+    // крупном шрифте).
+    final rows = <Widget>[];
+    for (var i = 0; i < items.length; i += 2) {
+      if (i > 0) rows.add(const SizedBox(height: 10));
+      rows.add(IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+                child: _statCell(
+                    value: items[i].value, label: items[i].label)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: i + 1 < items.length
+                  ? _statCell(
+                      value: items[i + 1].value, label: items[i + 1].label)
+                  : const SizedBox.shrink(),
+            ),
+          ],
+        ),
+      ));
+    }
+    return Column(children: rows);
   }
 
   Widget _linkTile({
