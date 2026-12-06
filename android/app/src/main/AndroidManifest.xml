@@ -63,6 +63,16 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="ekbkyrgyzdar" android:host="ekbkyrgyzdar.com" />
             </intent-filter>
+            <!-- Ссылка «Поделиться» https://ekbkyrgyz.site/l/<id> открывает
+                 объявление в приложении. Без файла
+                 https://ekbkyrgyz.site/.well-known/assetlinks.json ссылка
+                 просто откроется в браузере (страница объявления на сайте). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="ekbkyrgyz.site" android:pathPrefix="/l/" />
+            </intent-filter>
 
         </activity>
 

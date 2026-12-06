@@ -180,6 +180,17 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
                     ),
                   ),
                 )),
+        // Ссылка «Поделиться»: ekbkyrgyz.site/l/<id> (и схема приложения
+        // ekbkyrgyzdar://ekbkyrgyzdar.com/l/<id>) открывает объявление.
+        FFRoute(
+            name: 'listingShareLink',
+            path: '/l/:id',
+            builder: (context, params) => NavBarPage(
+                  initialPage: '',
+                  page: PagpageWidget(
+                    idproductpage: params.getParam('id', ParamType.String),
+                  ),
+                )),
         FFRoute(
             name: ProfileWidget.routeName,
             path: ProfileWidget.routePath,
