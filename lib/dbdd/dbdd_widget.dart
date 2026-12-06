@@ -1087,7 +1087,11 @@ class _DbddWidgetState extends State<DbddWidget> {
         FocusScope.of(context).unfocus();
         FocusManager.instance.primaryFocus?.unfocus();
       },
-      child: Scaffold(
+      // Свой контроллер ленты отдаём как «основной»: тап по статус-бару на
+      // iPhone снова прокручивает главную наверх.
+      child: PrimaryScrollController(
+        controller: _feedScroll,
+        child: Scaffold(
         key: scaffoldKey,
         backgroundColor: _bg,
         body: SafeArea(
@@ -1200,6 +1204,7 @@ class _DbddWidgetState extends State<DbddWidget> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

@@ -3,6 +3,7 @@ import '/backend/supabase/supabase.dart';
 import '/dbdd/category_block_background.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
+import '/main.dart';
 import '/searchpage22/searchpage22_model.dart';
 import '/services/ekb_image_cache.dart';
 import '/services/push_notification_service.dart';
@@ -544,8 +545,17 @@ class _ProfileWidgetState extends State<ProfileWidget> {
                                 iconBg: const Color(0xFFFFF1F2),
                                 title: FFLocalizations.of(context)
                                     .getText('favnavlbl'),
-                                onTap: () =>
-                                    context.goNamed(FavoritesWidget.routeName),
+                                // Как нижняя панель: переключаем вкладку,
+                                // а не сбрасываем все вкладки новым экраном.
+                                onTap: () {
+                                  final nav = context.findAncestorStateOfType<
+                                      NavBarPageState>();
+                                  if (nav != null) {
+                                    nav.openTab(2);
+                                  } else {
+                                    context.goNamed(FavoritesWidget.routeName);
+                                  }
+                                },
                               ),
                               _menuTile(
                                 icon: Icons.notifications_none_rounded,

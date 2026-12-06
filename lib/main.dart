@@ -332,6 +332,10 @@ class NavBarPageState extends State<NavBarPage> {
     });
   }
 
+  /// Переключить вкладку снаружи (например, пункт «Нравится» в профиле) —
+  /// так же, как нижняя панель, без сброса остальных вкладок.
+  Future<void> openTab(int index) => _switchTab(index);
+
   void _openCreateListingFlow(BuildContext context) {
     // Форма уже открыта — вторую поверх не открываем.
     if (_currentPage is CreateListingPageCopyWidget) return;
