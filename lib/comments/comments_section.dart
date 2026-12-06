@@ -117,7 +117,7 @@ class _CommentsSectionState extends State<CommentsSection> {
                 CommentTile(
                   comment: c,
                   sellerId: widget.sellerId,
-                  onChanged: _reload,
+                  // Удаление и блокировку блок и так ловит через revision.
                   maxLines: 3,
                 ),
             const SizedBox(height: 6),

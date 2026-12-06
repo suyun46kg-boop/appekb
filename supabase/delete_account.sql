@@ -20,6 +20,11 @@ BEGIN
   DELETE FROM public.listing_reports WHERE reporter_id = uid::text;
   -- user_blocks columns are text
   DELETE FROM public.user_blocks WHERE blocker_id = uid::text OR blocked_user_id = uid::text;
+  -- Комментарии и жалобы на комментарии (если таблицы уже созданы).
+  IF to_regclass('public.listing_comments') IS NOT NULL THEN
+    DELETE FROM public.listing_comment_reports WHERE reporter_id = uid;
+    DELETE FROM public.listing_comments WHERE user_id = uid;
+  END IF;
   -- Check actual column type: cast both sides to be safe
   DELETE FROM public.listings WHERE user_id::text = uid::text;
   DELETE FROM public."user" WHERE id::text = uid::text;

@@ -163,6 +163,7 @@ class CommentTile extends StatelessWidget {
       switch (action) {
         case 'delete':
           await CommentsService.delete(comment.id);
+          if (!context.mounted) return;
           done = _t(context, 'Комментарий удалён', 'Комментарий өчүрүлдү');
         case 'report':
           await CommentsService.report(comment.id, 'inappropriate');
@@ -300,7 +301,7 @@ class _CommentsPageState extends State<CommentsPage> {
                       padding: const EdgeInsets.all(24),
                       child: Text(
                         _t(context, 'Пока нет комментариев. Будьте первым!',
-                            'Азырынча комментарий жок. Биринчи болуңуз!'),
+                            'Азырынча комментарийлер жок. Биринчи болуңуз!'),
                         textAlign: TextAlign.center,
                         style: EkbTypography.inter(
                             fontSize: 15, color: const Color(0xFF6D7180)),

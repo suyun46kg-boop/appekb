@@ -76,6 +76,10 @@ security definer
 set search_path = public
 as $$
 begin
+  -- Параллельные жалобы ждут друг друга, иначе 2-я и 3-я обе видели бы 2.
+  -- NO KEY UPDATE, а не UPDATE: проверка внешнего ключа уже держит KEY SHARE.
+  perform 1 from public.listing_comments
+  where id = new.comment_id for no key update;
   if (select count(*) from public.listing_comment_reports
       where comment_id = new.comment_id) >= 3 then
     update public.listing_comments set is_hidden = true
@@ -89,6 +93,32 @@ drop trigger if exists listing_comment_autohide_trigger on public.listing_commen
 create trigger listing_comment_autohide_trigger
   after insert on public.listing_comment_reports
   for each row execute function public.listing_comment_autohide();
+
+-- Имя автора, время и видимость ставит сервер: клиент не может подписаться
+-- чужим именем («Поддержка EKBKG») или закрепить комментарий наверху
+-- будущей датой.
+create or replace function public.listing_comment_before_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  new.created_at := now();
+  new.is_hidden := false;
+  new.user_name := coalesce((
+    select u.name::text from public."user" u
+    where u.id::text = auth.uid()::text
+    limit 1
+  ), '');
+  return new;
+end
+$$;
+
+drop trigger if exists listing_comment_before_insert_trigger on public.listing_comments;
+create trigger listing_comment_before_insert_trigger
+  before insert on public.listing_comments
+  for each row execute function public.listing_comment_before_insert();
 
 -- После применения: в lib/services/comments_service.dart поменять
 -- defaultValue у kCommentsEnabled на true и выпустить обновление.

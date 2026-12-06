@@ -56,7 +56,9 @@ String normalizeComment(String text) => text
 String? validateComment(String text) {
   final t = normalizeComment(text);
   if (t.isEmpty) return 'empty';
-  if (t.length > kCommentMaxLength) return 'too_long';
+  // Считаем как Postgres char_length (по символам Unicode), иначе эмодзи
+  // «весили» бы вдвое и кнопка «Отправить» гасла раньше времени.
+  if (t.runes.length > kCommentMaxLength) return 'too_long';
   return null;
 }
 

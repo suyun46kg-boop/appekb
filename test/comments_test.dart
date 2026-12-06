@@ -28,4 +28,9 @@ void main() {
     expect(c.text, 'Салам');
     expect(c.createdAt, isNotNull);
   });
+
+  test('length counted like Postgres char_length (code points)', () {
+    expect(validateComment('😀' * kCommentMaxLength), isNull);
+    expect(validateComment('😀' * (kCommentMaxLength + 1)), 'too_long');
+  });
 }
