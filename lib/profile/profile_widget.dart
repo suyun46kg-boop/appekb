@@ -1,5 +1,6 @@
 import '/auth/supabase_auth/auth_util.dart';
 import '/backend/supabase/supabase.dart';
+import '/components/interest_strip.dart';
 import '/dbdd/category_block_background.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
@@ -358,6 +359,7 @@ class _ProfileWidgetState extends State<ProfileWidget> {
                 await PushNotificationService.unlinkDeviceToken();
                 await Searchpage22Model.clearStoredRecentSearches();
                 await InterestsService.clear();
+                InterestStrip.forget();
                 try {
                   router.prepareAuthEvent();
                   await authManager.signOut();

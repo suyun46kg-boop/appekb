@@ -19,6 +19,9 @@ class InterestStrip extends StatefulWidget {
   /// Смена значения — перезагрузить подборку (например, «потянуть вниз»).
   static final ValueNotifier<int> reload = ValueNotifier<int>(0);
 
+  /// При выходе из аккаунта: подборка прошлого человека не должна мелькнуть.
+  static void forget() => _InterestStripState._last = const [];
+
   @override
   State<InterestStrip> createState() => _InterestStripState();
 }
@@ -37,6 +40,11 @@ class _InterestStripState extends State<InterestStrip> {
   void initState() {
     super.initState();
     InterestStrip.reload.addListener(_load);
+    // Подкатегории загрузились (на холодном старте — позже нас) — подборка
+    // заново: без них по авто/работе/квартирам почти ничего не находилось.
+    CategoryParents.parents.addListener(_load);
+    // Заблокировали продавца — сразу убираем его объявления из подборки.
+    ModerationService.revision.addListener(_onBlockedChanged);
     CategoryParents.ensureLoaded();
     _load();
   }
@@ -44,13 +52,24 @@ class _InterestStripState extends State<InterestStrip> {
   @override
   void dispose() {
     InterestStrip.reload.removeListener(_load);
+    CategoryParents.parents.removeListener(_load);
+    ModerationService.revision.removeListener(_onBlockedChanged);
     super.dispose();
+  }
+
+  void _onBlockedChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _load() async {
     final generation = ++_generation;
     try {
-      final top = topInterests(await InterestsService.recentViews());
+      // Подкатегории из старых записей приводим к основной категории.
+      final views = [
+        for (final v in await InterestsService.recentViews())
+          CategoryParents.rootOf(v) ?? v,
+      ];
+      final top = topInterests(views);
       if (top.isEmpty) {
         _set(generation, const []);
         return;
@@ -90,12 +109,25 @@ class _InterestStripState extends State<InterestStrip> {
   void _set(int generation, List<dynamic> items) {
     if (!mounted || generation != _generation) return;
     _last = items;
+    // Блок впервые появляется, а человек уже листает ленту — не вставляем
+    // его над ней (контент уехал бы из-под пальца). Покажется после
+    // «потянуть вниз» или при следующем открытии главной.
+    final position =
+        Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
+    final appearing = _items.length < _minItems && items.length >= _minItems;
+    if (appearing &&
+        position != null &&
+        position.hasPixels &&
+        position.pixels > 0) {
+      return;
+    }
     setState(() => _items = items);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_items.length < _minItems) return const SizedBox.shrink();
+    final items = ModerationService.withoutBlocked(_items);
+    if (items.length < _minItems) return const SizedBox.shrink();
     final pad = widget.horizontalPadding;
     final cardHeight = EkbListingCard.gridExtent(context);
     return LayoutBuilder(builder: (context, constraints) {
@@ -103,7 +135,7 @@ class _InterestStripState extends State<InterestStrip> {
       final cardWidth =
           ((constraints.maxWidth - pad * 2 - 10) / 2.2).clamp(140.0, 220.0);
       return Padding(
-        padding: const EdgeInsets.only(top: 6, bottom: 4),
+        padding: const EdgeInsets.only(top: 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -122,18 +154,20 @@ class _InterestStripState extends State<InterestStrip> {
                 ),
               ),
             ),
+            // +16 и вертикальные отступы — чтобы тень карточек не
+            // обрезалась (у ListView обрезка по краю).
             SizedBox(
-              height: cardHeight,
+              height: cardHeight + 16,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: EdgeInsets.symmetric(horizontal: pad),
-                itemCount: _items.length,
+                padding: EdgeInsets.fromLTRB(pad, 4, pad, 12),
+                itemCount: items.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 10),
                 // hero: false — та же карточка может быть и в ленте ниже,
                 // а одинаковые Hero-теги на экране недопустимы.
                 itemBuilder: (_, i) => SizedBox(
                   width: cardWidth,
-                  child: EkbListingCard.fromJson(_items[i]),
+                  child: EkbListingCard.fromJson(items[i]),
                 ),
               ),
             ),

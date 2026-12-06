@@ -772,7 +772,7 @@ class _CartSheetState extends State<_CartSheet> {
                 onPressed: canSend
                     ? () async {
                         setState(() => _sending = true);
-                        final ok = await widget.sendOrder(
+                        await widget.sendOrder(
                           _address.text,
                           _phone.text,
                           _comment.text,
