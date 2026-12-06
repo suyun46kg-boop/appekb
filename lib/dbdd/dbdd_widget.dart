@@ -5,6 +5,8 @@ import '/components/shimmer_widgets.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/services/ekb_image_cache.dart';
+import '/services/shops_service.dart';
+import '/shops/shops_strip.dart';
 import '/theme/ekb_breakpoints.dart';
 import '/theme/ekb_typography.dart';
 import 'dart:async';
@@ -71,6 +73,14 @@ class _DbddWidgetState extends State<DbddWidget> {
   Timer? _carouselTimer;
   int? _carouselSlideCount;
   late Future<List<CaruselRow>> _carouselFuture;
+
+  /// Магазины и услуги вместо баннеров (если включено и есть в базе).
+  Future<(List<EkbShop>, List<String>)>? _shopsFuture;
+
+  Future<(List<EkbShop>, List<String>)> _loadShops() async {
+    final shops = await ShopsService.loadShopsForHome();
+    return (shops, await ShopsService.recentShopIds());
+  }
 
   /// Баннеры не загрузились за все попытки — вернём их при обновлении ленты.
   bool _carouselFailed = false;
@@ -151,6 +161,7 @@ class _DbddWidgetState extends State<DbddWidget> {
     super.initState();
     _model = createModel(context, () => DbddModel());
     DbddWidget.reselect.addListener(_onReselect);
+    if (kShopsEnabled) _shopsFuture = _loadShops();
     final cachedSlides = _lastCarousel;
     _carouselFuture =
         cachedSlides != null ? Future.value(cachedSlides) : _loadCarousel();
@@ -961,6 +972,39 @@ class _DbddWidgetState extends State<DbddWidget> {
     );
   }
 
+  /// Над категориями: лента магазинов и услуг (когда включена и в базе
+  /// есть магазины), иначе — баннеры, как раньше.
+  Widget _topBlock(BuildContext context) {
+    Widget banners() => Padding(
+          padding: const EdgeInsets.fromLTRB(_pageHPad, 10, _pageHPad, 0),
+          child: _bannerCarousel(context),
+        );
+    final shopsFuture = _shopsFuture;
+    if (shopsFuture == null) return banners();
+    return FutureBuilder<(List<EkbShop>, List<String>)>(
+      future: shopsFuture,
+      builder: (context, snapshot) {
+        final data = snapshot.data;
+        if (data == null) {
+          // Пока грузится — место ленты, чтобы главная не прыгала.
+          return snapshot.connectionState == ConnectionState.done
+              ? banners()
+              : const SizedBox(height: 140);
+        }
+        final (shops, recent) = data;
+        if (shops.isEmpty) return banners();
+        return Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: ShopsStrip(
+            shops: shops,
+            recentIds: recent,
+            horizontalPadding: _pageHPad,
+          ),
+        );
+      },
+    );
+  }
+
   Widget _bannerCarousel(BuildContext context) {
     final isTablet = EkbBreakpoints.isTablet(context);
     final bannerHeight = isTablet ? 168.0 : 136.0;
@@ -1110,6 +1154,11 @@ class _DbddWidgetState extends State<DbddWidget> {
                     if (!mounted) return;
                     if (ok) {
                       unawaited(_loadCategoryCounts());
+                      // Магазины тоже обновляем (старые остаются на экране,
+                      // пока грузятся новые).
+                      if (kShopsEnabled) {
+                        setState(() => _shopsFuture = _loadShops());
+                      }
                       if (_carouselFailed) {
                         setState(() {
                           _carouselFailed = false;
@@ -1136,13 +1185,7 @@ class _DbddWidgetState extends State<DbddWidget> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                   slivers: [
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                            _pageHPad, 10, _pageHPad, 0),
-                        child: _bannerCarousel(context),
-                      ),
-                    ),
+                    SliverToBoxAdapter(child: _topBlock(context)),
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: const EdgeInsets.only(top: 10),
