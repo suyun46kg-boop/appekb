@@ -573,11 +573,13 @@ class _PagpageWidgetState extends State<PagpageWidget> {
   Widget _listingPhotos(ListingsRow listing) {
     final photos = listingPhotoUrls(listing.img, listing.images);
     if (photos.length <= 1) {
+      // Обложка пустая, а в images фото есть — показываем его.
+      final cover = photos.isEmpty ? listing.img : photos.first;
       return GestureDetector(
-        onTap: () => _openFullscreenImage(listing.img, listing.categoryId),
+        onTap: () => _openFullscreenImage(cover, listing.categoryId),
         child: Hero(
           tag: 'listing-image-${listing.id}',
-          child: _heroImage(listing.img, listing.categoryId),
+          child: _heroImage(cover, listing.categoryId),
         ),
       );
     }
@@ -1888,9 +1890,20 @@ class _FullscreenImageViewerState extends State<_FullscreenImageViewer> {
       PageController(initialPage: widget.initialIndex);
   late int _index = widget.initialIndex;
 
+  /// Зум у каждого фото свой. Пока фото увеличено, листание выключено —
+  /// иначе увеличенное фото нельзя было подвинуть вбок.
+  final Map<int, TransformationController> _zoom = {};
+  bool _zoomed = false;
+
+  TransformationController _zoomOf(int i) =>
+      _zoom.putIfAbsent(i, () => TransformationController());
+
   @override
   void dispose() {
     _controller.dispose();
+    for (final c in _zoom.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -1900,8 +1913,13 @@ class _FullscreenImageViewerState extends State<_FullscreenImageViewer> {
         child: EkbNoPhoto(categoryId: widget.categoryId),
       );
 
-  Widget _photo(String url) => Center(
+  Widget _photo(String url, int i) => Center(
         child: InteractiveViewer(
+          transformationController: _zoomOf(i),
+          onInteractionEnd: (_) {
+            final zoomed = _zoomOf(i).value.getMaxScaleOnAxis() > 1.01;
+            if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+          },
           minScale: 1,
           maxScale: 4,
           child: url.isEmpty
@@ -1923,13 +1941,20 @@ class _FullscreenImageViewerState extends State<_FullscreenImageViewer> {
       body: Stack(
         children: [
           if (urls.length <= 1)
-            _photo(urls.isEmpty ? '' : urls.first)
+            _photo(urls.isEmpty ? '' : urls.first, 0)
           else
             PageView.builder(
               controller: _controller,
               itemCount: urls.length,
-              onPageChanged: (i) => setState(() => _index = i),
-              itemBuilder: (_, i) => _photo(urls[i]),
+              physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
+              onPageChanged: (i) => setState(() {
+                _index = i;
+                _zoomed = false;
+                for (final c in _zoom.values) {
+                  c.value = Matrix4.identity();
+                }
+              }),
+              itemBuilder: (_, i) => _photo(urls[i], i),
             ),
           SafeArea(
             child: Padding(

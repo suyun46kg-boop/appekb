@@ -309,8 +309,18 @@ class _CreateListingPageCopyWidgetState
     if (_extraPhotos.length >= kMaxListingPhotos - 1) return;
     final url =
         await _pickAndUpload((busy) => safeSetState(() => _uploadingExtra = busy));
-    if (url == null || _extraPhotos.contains(url) || url == _photoUrl) return;
-    safeSetState(() => _extraPhotos.add(url));
+    if (url == null) return;
+    safeSetState(() {
+      // Пока грузилось, обложку могли убрать — тогда это фото становится
+      // обложкой, а не «невидимым» вторым.
+      if (_photoUrl.isEmpty) {
+        _model.uploadedFileUrl_uploadData89k = url;
+      } else if (!_extraPhotos.contains(url) &&
+          url != _photoUrl &&
+          _extraPhotos.length < kMaxListingPhotos - 1) {
+        _extraPhotos.add(url);
+      }
+    });
   }
 
   void _removeExtraPhoto(int index) {
@@ -680,10 +690,8 @@ class _CreateListingPageCopyWidgetState
               onAdd: _addExtraPhoto,
               onRemove: _removeExtraPhoto,
               label: FFLocalizations.of(context).getVariableText(
-                ruText:
-                    'Ещё фото: ${_extraPhotos.length + 1} из $kMaxListingPhotos',
-                kyText:
-                    'Дагы сүрөт: ${_extraPhotos.length + 1} / $kMaxListingPhotos',
+                ruText: 'Фото: ${_extraPhotos.length + 1} из $kMaxListingPhotos',
+                kyText: 'Сүрөт: ${_extraPhotos.length + 1} / $kMaxListingPhotos',
               ),
             ),
           ],
@@ -824,8 +832,6 @@ class _CategoryField extends StatelessWidget {
   }
 }
 
-/// Large photo slot: empty prompt, upload progress, or the photo itself
-/// with "replace" and "remove" controls.
 /// Фото после обложки: миниатюры с крестиком и плитка «+».
 class _ExtraPhotosRow extends StatelessWidget {
   const _ExtraPhotosRow({
@@ -953,6 +959,8 @@ class _ExtraPhotosRow extends StatelessWidget {
       );
 }
 
+/// Large photo slot: empty prompt, upload progress, or the photo itself
+/// with "replace" and "remove" controls.
 class _PhotoCard extends StatelessWidget {
   const _PhotoCard({
     required this.url,

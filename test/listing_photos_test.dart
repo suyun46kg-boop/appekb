@@ -27,4 +27,8 @@ void main() {
   test('cover missing but images present', () {
     expect(listingPhotoUrls('', ['x', 'y']), ['x', 'y']);
   });
+
+  test('old app replaced the cover: img always comes first', () {
+    expect(listingPhotoUrls('new', ['old', 'b']), ['new', 'old', 'b']);
+  });
 }
