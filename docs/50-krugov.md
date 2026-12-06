@@ -855,3 +855,21 @@ ekbkg.official; внизу версия приложения.
 
 Для владельца: если впишете в `users_text` «1 500+», на экране будет
 «1 500+ человек» — слово «человек» писать в таблицу не нужно.
+
+---
+
+## Круг 32 — 7 декабря 2026 — включить «5 фото»
+
+Сделано по заданию владельца:
+1. **SQL**: на живую базу EKBKG применён `supabase/listing_images.sql`
+   (`listings.images text[]`, constraint max 5, триггер совместимости со
+   старыми приложениями, которые пишут только `img`). Проверка
+   `select id, img, images from public.listings limit 1` — ок.
+2. **Флаг**: в `lib/services/listing_photos.dart` у `kMultiPhotoEnabled`
+   `defaultValue: false` → `true`.
+
+Решения владельца не менялись: лента по 20; цена целыми рублями; нет цены —
+нет строки; «Поделиться» → ekbkyrgyz.site/app; регистрация не обязательна;
+магазины / комментарии / ссылка на объявление выключены. Карточка объявления
+не трогалась. `shops.sql` / `listing_comments.sql` / `app_stats.sql` и
+edge `notify-new-listing` не применялись.

@@ -1,15 +1,12 @@
 /// Несколько фото в объявлении (до 5).
 ///
-/// Выключено, пока в базе нет колонки `listings.images`
-/// (supabase/listing_images.sql). Порядок включения:
-///   1. применить этот SQL к базе;
-///   2. поменять defaultValue ниже на true и выпустить обновление
-///      (или собрать с --dart-define=EKB_MULTI_PHOTO=true для проверки).
-/// Пока выключено, приложение пишет только одно фото в `img`, как раньше.
-/// Показ нескольких фото работает и при выключенном флаге: если у
-/// объявления в базе есть `images`, страница объявления их пролистает.
+/// Колонка `listings.images` применена (supabase/listing_images.sql).
+/// Флаг включён: новое приложение пишет до 5 фото в `images` (+ обложка в
+/// `img`). Старые сборки по-прежнему пишут только `img`; триггер в SQL
+/// держит `images` в согласии с `img`. Можно выключить сборкой с
+/// --dart-define=EKB_MULTI_PHOTO=false.
 const bool kMultiPhotoEnabled =
-    bool.fromEnvironment('EKB_MULTI_PHOTO', defaultValue: false);
+    bool.fromEnvironment('EKB_MULTI_PHOTO', defaultValue: true);
 
 /// Сколько всего фото можно добавить (обложка + ещё 4).
 const int kMaxListingPhotos = 5;
