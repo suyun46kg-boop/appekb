@@ -17,6 +17,8 @@ import '/services/ekb_image_url.dart';
 import '/services/share_links.dart';
 import '/services/favorites_service.dart';
 import '/services/listing_photos.dart';
+import '/comments/comments_section.dart';
+import '/services/comments_service.dart';
 import '/services/interests_service.dart';
 import '/services/moderation_service.dart';
 import '/theme/ekb_breakpoints.dart';
@@ -1616,6 +1618,15 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                   ),
                 ],
               ),
+              if (kCommentsEnabled) ...[
+                const SizedBox(height: 20),
+                _sectionCard(children: [
+                  CommentsSection(
+                    listingId: listing.id ?? widget.idproductpage,
+                    sellerId: listing.userId ?? '',
+                  ),
+                ]),
+              ],
               const SizedBox(height: 24),
               _recommendationsSection(),
             ],
@@ -1757,6 +1768,13 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                       _dealCard(listing, phone),
                       const SizedBox(height: 16),
                       _safetyNotice(),
+                      if (kCommentsEnabled) ...[
+                        const SizedBox(height: 20),
+                        CommentsSection(
+                          listingId: listing.id ?? widget.idproductpage,
+                          sellerId: listing.userId ?? '',
+                        ),
+                      ],
                       const SizedBox(height: 16),
                       _recommendationsSection(framed: false),
                     ],
