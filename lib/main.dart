@@ -311,6 +311,13 @@ class NavBarPageState extends State<NavBarPage> {
       return;
     }
     HapticFeedback.selectionClick();
+    // Нажали на уже открытую «Главную» — наверх или обновить ленту.
+    if (index == 0 &&
+        _currentPage == null &&
+        _tabKeys.indexOf(_currentPageName) == 0) {
+      DbddWidget.reselect.value++;
+      return;
+    }
     // Клавиатура поиска не должна оставаться открытой на другой вкладке.
     FocusManager.instance.primaryFocus?.unfocus();
     // Избранное может измениться на других страницах; пересобираем его

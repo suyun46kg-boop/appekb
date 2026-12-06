@@ -53,6 +53,10 @@ class DbddWidget extends StatefulWidget {
   static String routeName = 'dbdd';
   static String routePath = '/dbdd';
 
+  /// Повторное нажатие на вкладку «Главная»: лента прокручивается наверх,
+  /// а если уже наверху — обновляется (как в Авито / Instagram).
+  static final ValueNotifier<int> reselect = ValueNotifier<int>(0);
+
   @override
   State<DbddWidget> createState() => _DbddWidgetState();
 }
@@ -61,6 +65,9 @@ class _DbddWidgetState extends State<DbddWidget> {
   late DbddModel _model;
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
+  final ScrollController _feedScroll = ScrollController();
+  final GlobalKey<RefreshIndicatorState> _refreshKey =
+      GlobalKey<RefreshIndicatorState>();
   Timer? _carouselTimer;
   int? _carouselSlideCount;
   late Future<List<CaruselRow>> _carouselFuture;
@@ -143,6 +150,7 @@ class _DbddWidgetState extends State<DbddWidget> {
   void initState() {
     super.initState();
     _model = createModel(context, () => DbddModel());
+    DbddWidget.reselect.addListener(_onReselect);
     final cachedSlides = _lastCarousel;
     _carouselFuture =
         cachedSlides != null ? Future.value(cachedSlides) : _loadCarousel();
@@ -249,9 +257,32 @@ class _DbddWidgetState extends State<DbddWidget> {
 
   @override
   void dispose() {
+    DbddWidget.reselect.removeListener(_onReselect);
+    _feedScroll.dispose();
     _carouselTimer?.cancel();
     _model.dispose();
     super.dispose();
+  }
+
+  void _onReselect() {
+    if (!mounted) return;
+    // Главных может быть несколько (под другими экранами, на скрытых
+    // вкладках) — реагирует только та, что сейчас видна.
+    if (!TickerMode.getValuesNotifier(context).value.enabled ||
+        !(ModalRoute.of(context)?.isCurrent ?? false)) {
+      return;
+    }
+    if (_feedScroll.hasClients && _feedScroll.offset > 0) {
+      _feedScroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      // Уже наверху — обновляем ленту с тем же индикатором, что и
+      // «потянуть вниз».
+      _refreshKey.currentState?.show();
+    }
   }
 
   /// Категории для окна «Ещё»: грузим один раз, а не при каждой
@@ -1068,6 +1099,7 @@ class _DbddWidgetState extends State<DbddWidget> {
               _header(context),
               Expanded(
                 child: RefreshIndicator(
+                  key: _refreshKey,
                   color: _blue,
                   onRefresh: () async {
                     final ok = await _model.refreshFeed();
@@ -1095,6 +1127,7 @@ class _DbddWidgetState extends State<DbddWidget> {
                     }
                   },
                   child: CustomScrollView(
+                  controller: _feedScroll,
                   // Тянется вниз даже когда лента короткая — для обновления.
                   physics: const AlwaysScrollableScrollPhysics(),
                   scrollCacheExtent: const ScrollCacheExtent.pixels(600),
