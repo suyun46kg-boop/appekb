@@ -220,6 +220,11 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
             builder: (context, params) => const PolitpageWidget(),
         ),
         FFRoute(
+            name: AboutWidget.routeName,
+            path: AboutWidget.routePath,
+            builder: (context, params) => const AboutWidget(),
+        ),
+        FFRoute(
             name: MylistingWidget.routeName,
             path: MylistingWidget.routePath,
             builder: (context, params) => params.isEmpty

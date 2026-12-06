@@ -9,6 +9,7 @@ export '/tovarypocategoy/tovarypocategoy_widget.dart'
 export '/pagpage/pagpage_widget.dart' show PagpageWidget;
 export '/published/published_widget.dart' show PublishedWidget;
 export '/profile/profile_widget.dart' show ProfileWidget;
+export '/about/about_widget.dart' show AboutWidget;
 export '/dbdd/dbdd_widget.dart' show DbddWidget;
 export '/politpage/politpage_widget.dart' show PolitpageWidget;
 export '/mylisting/mylisting_widget.dart' show MylistingWidget;

@@ -629,6 +629,19 @@ class _ProfileWidgetState extends State<ProfileWidget> {
                                 onTap: _openSupport,
                               ),
                               _menuTile(
+                                icon: Icons.info_outline_rounded,
+                                iconColor: _blue,
+                                iconBg: const Color(0xFFEEF3FF),
+                                title: FFLocalizations.of(context)
+                                    .getVariableText(
+                                  ruText: 'О нас',
+                                  kyText: 'Биз жөнүндө',
+                                ),
+                                onTap: () => context.pushNamed(
+                                  AboutWidget.routeName,
+                                ),
+                              ),
+                              _menuTile(
                                 icon: Icons.privacy_tip_outlined,
                                 iconColor: const Color(0xFF6D28D9),
                                 iconBg: const Color(0xFFF2ECFF),
