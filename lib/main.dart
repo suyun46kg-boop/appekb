@@ -277,6 +277,10 @@ class NavBarPageState extends State<NavBarPage> {
   /// страницы, текст поиска — сохраняется.
   Widget _tabsStack(int currentIndex) {
     _visitedTabs.add(currentIndex);
+    // Сменился аккаунт (выход/вход без смены маршрута) — вкладки создаются
+    // заново, чтобы история поиска и данные прошлого аккаунта не достались
+    // следующему человеку.
+    final uid = currentUserUid;
     return IndexedStack(
       index: currentIndex,
       children: [
@@ -286,8 +290,8 @@ class NavBarPageState extends State<NavBarPage> {
               enabled: i == currentIndex,
               child: KeyedSubtree(
                 key: i == 2
-                    ? ValueKey('favorites-$_favoritesGeneration')
-                    : ValueKey('tab-$i'),
+                    ? ValueKey('favorites-$_favoritesGeneration-$uid')
+                    : ValueKey('tab-$i-$uid'),
                 child: _tabBody(i),
               ),
             )

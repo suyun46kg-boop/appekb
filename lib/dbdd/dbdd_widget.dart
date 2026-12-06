@@ -289,7 +289,9 @@ class _DbddWidgetState extends State<DbddWidget> {
       if (WidgetsBinding.instance.lifecycleState !=
               AppLifecycleState.resumed ||
           !(ModalRoute.of(context)?.isCurrent ?? true) ||
-          !TickerMode.valuesOf(context).enabled) {
+          // Без подписки: иначе каждое переключение вкладки перестраивало
+          // бы всю главную.
+          !TickerMode.getValuesNotifier(context).value.enabled) {
         return;
       }
       final controller = _model.pageViewController;
