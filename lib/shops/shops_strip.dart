@@ -54,7 +54,10 @@ class _ShopsStripState extends State<ShopsStrip> {
         curve: Curves.easeOutCubic);
     if (!mounted || !_scroll.hasClients) return;
     await Future<void>.delayed(const Duration(milliseconds: 250));
-    if (!mounted || !_scroll.hasClients) return;
+    // Человек уже сам листает ленту — не выдёргиваем её обратно.
+    if (!mounted || !_scroll.hasClients || (_scroll.offset - 64).abs() > 1) {
+      return;
+    }
     await _scroll.animateTo(0,
         duration: const Duration(milliseconds: 450),
         curve: Curves.easeInOutCubic);
@@ -123,6 +126,8 @@ class _ShopsStripState extends State<ShopsStrip> {
     return Semantics(
       button: true,
       label: shop.name,
+      excludeSemantics: true,
+      onTap: () => _open(shop),
       child: Material(
         color: _tileBg,
         borderRadius: radius,
@@ -134,7 +139,8 @@ class _ShopsStripState extends State<ShopsStrip> {
               Positioned(
                 left: 9,
                 top: 10,
-                right: 10,
+                // Не наезжать на точку «уже был».
+                right: usedBefore ? 18 : 10,
                 child: Text(
                   shop.name,
                   maxLines: 2,

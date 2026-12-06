@@ -127,7 +127,7 @@ class _ShopPageState extends State<ShopPage> {
             onTap: () async {
               final ok = await _openWhatsApp(_t(
                   'Здравствуйте! Хочу записаться через EKBKG в «${shop.name}».',
-                  'Саламатсызбы! EKBKG аркылуу «${shop.name}» жазылгым келет.'));
+                  'Саламатсызбы! EKBKG аркылуу жазылгым келет — «${shop.name}».'));
               if (ok) ShopsService.markUsed(shop.id);
             },
           ),
@@ -223,7 +223,7 @@ class _ShopPageState extends State<ShopPage> {
           _hero(),
           const SizedBox(height: 40),
           Center(
-            child: Text(_t('Товары скоро появятся', 'Товарлар жакында чыгат'),
+            child: Text(_t('Товары скоро появятся', 'Товарлар жакында кошулат'),
                 style: EkbTypography.inter(fontSize: 15, color: _muted)),
           ),
         ],
@@ -307,9 +307,11 @@ class _ShopPageState extends State<ShopPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AspectRatio(
-          aspectRatio: 1,
+        // Картинка берёт оставшуюся высоту — без переполнения на узких
+        // экранах и с крупным шрифтом.
+        Expanded(
           child: Container(
+            width: double.infinity,
             decoration: BoxDecoration(
               color: const Color(0xFFEFF1F5),
               borderRadius: BorderRadius.circular(16),
@@ -339,8 +341,10 @@ class _ShopPageState extends State<ShopPage> {
                 color: EkbTypography.textPrimary)),
         if (p.weight.isNotEmpty)
           Text(p.weight,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: EkbTypography.inter(fontSize: 12, color: _muted)),
-        const Spacer(),
+        const SizedBox(height: 6),
         Row(
           children: [
             Expanded(
@@ -438,6 +442,10 @@ class _ShopPageState extends State<ShopPage> {
         ),
       );
 
+  /// Заказ ушёл — очистим корзину, когда лист закроется (без мелькания
+  /// «Корзина пуста»).
+  bool _clearCartAfterSheet = false;
+
   Future<void> _openCart(List<EkbShopProduct> products) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -454,6 +462,10 @@ class _ShopPageState extends State<ShopPage> {
         sendOrder: _sendOrder,
       ),
     );
+    if (_clearCartAfterSheet && mounted) {
+      _clearCartAfterSheet = false;
+      setState(_cart.clear);
+    }
   }
 
   /// Возвращает true, если WhatsApp открылся.
@@ -470,7 +482,7 @@ class _ShopPageState extends State<ShopPage> {
     final ok = await _openWhatsApp(text);
     if (ok) {
       ShopsService.markUsed(widget.shop.id);
-      if (mounted) setState(_cart.clear);
+      _clearCartAfterSheet = true;
     }
     return ok;
   }
@@ -647,7 +659,9 @@ class _CartSheetState extends State<_CartSheet> {
       padding:
           EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        // Снизу — отступ от полоски Home на iPhone.
+        padding: EdgeInsets.fromLTRB(
+            16, 16, 16, 24 + MediaQuery.paddingOf(context).bottom),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -739,7 +753,7 @@ class _CartSheetState extends State<_CartSheet> {
             const SizedBox(height: 6),
             Text(
               _t('Заказ уйдёт сообщением в WhatsApp магазина. Магазин подтвердит его и время доставки.',
-                  'Заказ дүкөндүн WhatsApp\'ына билдирүү болуп кетет. Дүкөн аны жана жеткирүү убактысын ырастайт.'),
+                  'Заказ дүкөндүн WhatsApp\'ына билдирүү болуп жөнөтүлөт. Дүкөн заказды жана жеткирүү убактысын тастыктайт.'),
               style: EkbTypography.inter(
                   fontSize: 12, color: const Color(0xFF6D7180), height: 1.35),
             ),
@@ -764,9 +778,11 @@ class _CartSheetState extends State<_CartSheet> {
                           _comment.text,
                           widget.products,
                         );
-                        if (!mounted) return;
+                        if (!context.mounted) return;
                         setState(() => _sending = false);
-                        if (ok) Navigator.of(context).pop();
+                        // Не открылся WhatsApp — тоже закрываем, чтобы было
+                        // видно сообщение «текст скопирован»; корзина цела.
+                        Navigator.of(context).pop();
                       }
                     : null,
                 icon: const Icon(Icons.chat_rounded),

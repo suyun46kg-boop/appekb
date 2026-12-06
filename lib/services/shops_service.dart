@@ -188,7 +188,9 @@ class ShopsService {
           .from('shops')
           .select()
           .eq('is_active', true)
-          .order('sort_order')
+          // По умолчанию в postgrest order() — по убыванию.
+          .order('sort_order', ascending: true)
+          .order('created_at', ascending: true)
           .timeout(const Duration(seconds: 8)) as List;
       _shops = rows
           .whereType<Map<String, dynamic>>()
@@ -215,7 +217,9 @@ class ShopsService {
           .select()
           .eq('shop_id', shopId)
           .eq('is_active', true)
-          .order('sort_order')
+          // По умолчанию в postgrest order() — по убыванию.
+          .order('sort_order', ascending: true)
+          .order('created_at', ascending: true)
           .timeout(const Duration(seconds: 8)) as List;
       _products[shopId] = rows
           .whereType<Map<String, dynamic>>()
