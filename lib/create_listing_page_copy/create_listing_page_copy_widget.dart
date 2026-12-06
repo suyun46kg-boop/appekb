@@ -452,6 +452,8 @@ class _CreateListingPageCopyWidgetState
                 : formatListingPriceLabelFromText(context, _priceDigits),
             ParamType.String,
           ),
+          'category': serializeParam(
+              FFAppState().valuecategoryshit, ParamType.String),
         }.withoutNulls,
       );
     }

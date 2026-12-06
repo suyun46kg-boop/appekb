@@ -154,6 +154,7 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
             listingId: params.getParam('listingId', ParamType.String),
             title: params.getParam('title', ParamType.String),
             price: params.getParam('price', ParamType.String),
+            category: params.getParam('category', ParamType.String),
           ),
         ),
         FFRoute(
