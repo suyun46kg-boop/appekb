@@ -285,9 +285,11 @@ class _DbddWidgetState extends State<DbddWidget> {
       }
       // Главную закрыла другая страница или приложение свёрнуто — не листаем,
       // чтобы не тратить батарею.
+      // Главная скрыта на другой вкладке (IndexedStack) — тоже не листаем.
       if (WidgetsBinding.instance.lifecycleState !=
               AppLifecycleState.resumed ||
-          !(ModalRoute.of(context)?.isCurrent ?? true)) {
+          !(ModalRoute.of(context)?.isCurrent ?? true) ||
+          !TickerMode.valuesOf(context).enabled) {
         return;
       }
       final controller = _model.pageViewController;

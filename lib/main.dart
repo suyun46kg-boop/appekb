@@ -236,6 +236,14 @@ class NavBarPageState extends State<NavBarPage> {
   Widget? _currentPage;
   final Map<int, Widget> _tabCache = {};
 
+  /// Вкладки, которые уже открывали: они остаются живыми (IndexedStack) —
+  /// лента не сбрасывается наверх и не грузится заново при переключении.
+  final Set<int> _visitedTabs = {};
+
+  /// «Нравится» пересоздаём при каждом открытии: лайки меняются на других
+  /// экранах.
+  int _favoritesGeneration = 0;
+
   static const _tabKeys = ['dbdd', 'searchpage22', 'favorites', 'Profile'];
 
   @override
@@ -264,6 +272,31 @@ class NavBarPageState extends State<NavBarPage> {
     return _tabCache.putIfAbsent(currentIndex, () => _createTab(currentIndex));
   }
 
+  /// Все открытые вкладки в одном IndexedStack. Скрытые не рисуются, их
+  /// анимации на паузе (TickerMode), но состояние — прокрутка, загруженные
+  /// страницы, текст поиска — сохраняется.
+  Widget _tabsStack(int currentIndex) {
+    _visitedTabs.add(currentIndex);
+    return IndexedStack(
+      index: currentIndex,
+      children: [
+        for (var i = 0; i < _tabKeys.length; i++)
+          if (_visitedTabs.contains(i))
+            TickerMode(
+              enabled: i == currentIndex,
+              child: KeyedSubtree(
+                key: i == 2
+                    ? ValueKey('favorites-$_favoritesGeneration')
+                    : ValueKey('tab-$i'),
+                child: _tabBody(i),
+              ),
+            )
+          else
+            const SizedBox.shrink(),
+      ],
+    );
+  }
+
   Future<void> _switchTab(int index) async {
     // На заполненной форме объявления вкладку молча не подменяем — иначе
     // текст и фото пропадали. Идём через «назад»: форма спросит
@@ -274,10 +307,13 @@ class NavBarPageState extends State<NavBarPage> {
       return;
     }
     HapticFeedback.selectionClick();
+    // Клавиатура поиска не должна оставаться открытой на другой вкладке.
+    FocusManager.instance.primaryFocus?.unfocus();
     // Избранное может измениться на других страницах; пересобираем его
     // заново при каждом открытии, а не берём устаревший кэш.
     if (index == 2) {
       _tabCache.remove(2);
+      _favoritesGeneration++;
     }
     safeSetState(() {
       _currentPage = null;
@@ -333,7 +369,7 @@ class NavBarPageState extends State<NavBarPage> {
 
     final MediaQueryData queryData = MediaQuery.of(context);
     final bodyChild = _currentPage ??
-        _tabBody(currentIndex.clamp(0, _tabKeys.length - 1));
+        _tabsStack(currentIndex.clamp(0, _tabKeys.length - 1));
 
     return LayoutBuilder(
       builder: (context, constraints) {
