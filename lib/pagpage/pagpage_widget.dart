@@ -16,6 +16,7 @@ import '/services/ekb_image_cache.dart';
 import '/services/ekb_image_url.dart';
 import '/services/share_links.dart';
 import '/services/favorites_service.dart';
+import '/services/listing_photos.dart';
 import '/services/moderation_service.dart';
 import '/theme/ekb_breakpoints.dart';
 import 'pagpage_model.dart';
@@ -543,9 +544,14 @@ class _PagpageWidgetState extends State<PagpageWidget> {
     }
   }
 
-  void _openFullscreenImage(String? imageUrl, int? categoryId) {
+  void _openFullscreenImage(String? imageUrl, int? categoryId) =>
+      _openFullscreenPhotos(
+          [if ((imageUrl ?? '').trim().isNotEmpty) imageUrl!], 0, categoryId);
+
+  void _openFullscreenPhotos(
+      List<String> photos, int initialIndex, int? categoryId) {
     // Нет фото — не открываем чёрный экран с той же заглушкой.
-    if ((imageUrl ?? '').trim().isEmpty) return;
+    if (photos.isEmpty) return;
     Navigator.of(context).push(
       PageRouteBuilder(
         opaque: false,
@@ -553,11 +559,34 @@ class _PagpageWidgetState extends State<PagpageWidget> {
         pageBuilder: (context, animation, __) => FadeTransition(
           opacity: animation,
           child: _FullscreenImageViewer(
-            imageUrl: imageUrl,
+            imageUrls: photos,
+            initialIndex: initialIndex,
             categoryId: categoryId,
           ),
         ),
       ),
+    );
+  }
+
+  /// Фото объявления: одно — как раньше; несколько — листаются свайпом,
+  /// с точками внизу. Нажатие открывает это фото на весь экран.
+  Widget _listingPhotos(ListingsRow listing) {
+    final photos = listingPhotoUrls(listing.img, listing.images);
+    if (photos.length <= 1) {
+      return GestureDetector(
+        onTap: () => _openFullscreenImage(listing.img, listing.categoryId),
+        child: Hero(
+          tag: 'listing-image-${listing.id}',
+          child: _heroImage(listing.img, listing.categoryId),
+        ),
+      );
+    }
+    return _PhotoGallery(
+      photos: photos,
+      heroTag: 'listing-image-${listing.id}',
+      imageBuilder: (url) => _heroImage(url, listing.categoryId),
+      onOpen: (index) =>
+          _openFullscreenPhotos(photos, index, listing.categoryId),
     );
   }
 
@@ -1436,15 +1465,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                             children: [
                               AspectRatio(
                                 aspectRatio: 1.15,
-                                child: GestureDetector(
-                                  onTap: () => _openFullscreenImage(
-                                      listing.img, listing.categoryId),
-                                  child: Hero(
-                                    tag: 'listing-image-${listing.id}',
-                                    child: _heroImage(
-                                        listing.img, listing.categoryId),
-                                  ),
-                                ),
+                                child: _listingPhotos(listing),
                               ),
                               if (isNew)
                                 Positioned(
@@ -1621,14 +1642,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                   SizedBox(
                     width: double.infinity,
                     height: heroHeight,
-                    child: GestureDetector(
-                      onTap: () =>
-                          _openFullscreenImage(listing.img, listing.categoryId),
-                      child: Hero(
-                        tag: 'listing-image-${listing.id}',
-                        child: _heroImage(listing.img, listing.categoryId),
-                      ),
-                    ),
+                    child: _listingPhotos(listing),
                   ),
                   if (isNew)
                     Positioned(
@@ -1853,43 +1867,70 @@ class _PagpageWidgetState extends State<PagpageWidget> {
   }
 }
 
-class _FullscreenImageViewer extends StatelessWidget {
+/// Фото на весь экран; если фото несколько — листаются свайпом.
+class _FullscreenImageViewer extends StatefulWidget {
   const _FullscreenImageViewer({
-    required this.imageUrl,
+    required this.imageUrls,
+    this.initialIndex = 0,
     this.categoryId,
   });
 
-  final String? imageUrl;
+  final List<String> imageUrls;
+  final int initialIndex;
   final int? categoryId;
 
   @override
+  State<_FullscreenImageViewer> createState() => _FullscreenImageViewerState();
+}
+
+class _FullscreenImageViewerState extends State<_FullscreenImageViewer> {
+  late final PageController _controller =
+      PageController(initialPage: widget.initialIndex);
+  late int _index = widget.initialIndex;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Widget _noPhoto() => SizedBox(
+        width: 320,
+        height: 240,
+        child: EkbNoPhoto(categoryId: widget.categoryId),
+      );
+
+  Widget _photo(String url) => Center(
+        child: InteractiveViewer(
+          minScale: 1,
+          maxScale: 4,
+          child: url.isEmpty
+              ? _noPhoto()
+              : CachedNetworkImage(
+                  imageUrl: url,
+                  cacheManager: EkbImageCacheManager.instance,
+                  fit: BoxFit.contain,
+                  errorWidget: (_, __, ___) => _noPhoto(),
+                ),
+        ),
+      );
+
+  @override
   Widget build(BuildContext context) {
+    final urls = widget.imageUrls;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         children: [
-          Center(
-            child: InteractiveViewer(
-              minScale: 1,
-              maxScale: 4,
-              child: (imageUrl == null || imageUrl!.isEmpty)
-                  ? SizedBox(
-                      width: 320,
-                      height: 240,
-                      child: EkbNoPhoto(categoryId: categoryId),
-                    )
-                  : CachedNetworkImage(
-                      imageUrl: imageUrl!,
-                      cacheManager: EkbImageCacheManager.instance,
-                      fit: BoxFit.contain,
-                      errorWidget: (_, __, ___) => SizedBox(
-                        width: 320,
-                        height: 240,
-                        child: EkbNoPhoto(categoryId: categoryId),
-                      ),
-                    ),
+          if (urls.length <= 1)
+            _photo(urls.isEmpty ? '' : urls.first)
+          else
+            PageView.builder(
+              controller: _controller,
+              itemCount: urls.length,
+              onPageChanged: (i) => setState(() => _index = i),
+              itemBuilder: (_, i) => _photo(urls[i]),
             ),
-          ),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(12),
@@ -1913,8 +1954,105 @@ class _FullscreenImageViewer extends StatelessWidget {
               ),
             ),
           ),
+          if (urls.length > 1)
+            SafeArea(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Text(
+                    '${_index + 1} / ${urls.length}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
+    );
+  }
+}
+
+/// Несколько фото на странице объявления: листаются свайпом, точки внизу.
+/// Hero-анимация из ленты — только у первого фото (обложки).
+class _PhotoGallery extends StatefulWidget {
+  const _PhotoGallery({
+    required this.photos,
+    required this.heroTag,
+    required this.imageBuilder,
+    required this.onOpen,
+  });
+
+  final List<String> photos;
+  final String heroTag;
+  final Widget Function(String url) imageBuilder;
+  final void Function(int index) onOpen;
+
+  @override
+  State<_PhotoGallery> createState() => _PhotoGalleryState();
+}
+
+class _PhotoGalleryState extends State<_PhotoGallery> {
+  final PageController _controller = PageController();
+  int _index = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photos = widget.photos;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        PageView.builder(
+          controller: _controller,
+          itemCount: photos.length,
+          onPageChanged: (i) => setState(() => _index = i),
+          itemBuilder: (_, i) {
+            final image = widget.imageBuilder(photos[i]);
+            return GestureDetector(
+              onTap: () => widget.onOpen(i),
+              child: i == 0 ? Hero(tag: widget.heroTag, child: image) : image,
+            );
+          },
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 40,
+          child: IgnorePointer(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < photos.length; i++)
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: i == _index ? 18 : 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: i == _index
+                          ? Colors.white
+                          : Colors.white.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(999),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x40000000), blurRadius: 4),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

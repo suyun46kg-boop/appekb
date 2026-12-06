@@ -38,6 +38,10 @@ class ListingsRow extends SupabaseDataRow {
   String? get img => getField<String>('img');
   set img(String? value) => setField<String>('img', value);
 
+  /// Все фото по порядку (обложка первой). Колонка может отсутствовать в
+  /// базе — тогда пусто, см. lib/services/listing_photos.dart.
+  List<String> get images => getListField<String>('images');
+
   int? get categoryId => getField<int>('category_id');
   set categoryId(int? value) => setField<int>('category_id', value);
 

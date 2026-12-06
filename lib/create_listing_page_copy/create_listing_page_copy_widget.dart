@@ -7,6 +7,7 @@ import '/components/sheet2_widget.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/upload_data.dart';
 import '/services/ekb_image_cache.dart';
+import '/services/listing_photos.dart';
 import '/theme/ekb_breakpoints.dart';
 import '/theme/ekb_form_ui.dart';
 import '/index.dart';
@@ -117,6 +118,9 @@ class _CreateListingPageCopyWidgetState
             formatPhoneMask(phoneDigits10(listing.phonnumber ?? ''));
         _model.cityfildTextController!.text = listing.city ?? '';
         _model.uploadedFileUrl_uploadData89k = listing.img ?? '';
+        _extraPhotos
+          ..clear()
+          ..addAll(listingPhotoUrls(listing.img, listing.images).skip(1));
         FFAppState().valuecategoryshit = listing.categoryName ?? '';
         FFAppState().idcategorysheet = listing.categoryId ?? 0;
       }
@@ -154,7 +158,14 @@ class _CreateListingPageCopyWidgetState
       phoneDigits10(_model.numberfildTextController?.text ?? '');
   String get _city => _model.cityfildTextController?.text.trim() ?? '';
   String get _photoUrl => _model.uploadedFileUrl_uploadData89k;
-  bool get _uploading => _model.isDataUploading_uploadData89k;
+  bool get _coverUploading => _model.isDataUploading_uploadData89k;
+
+  /// Идёт загрузка обложки или дополнительного фото.
+  bool get _uploading => _coverUploading || _uploadingExtra;
+
+  /// Фото после обложки (до kMaxListingPhotos - 1), по порядку.
+  final List<String> _extraPhotos = [];
+  bool _uploadingExtra = false;
 
   String _snapshot() => [
         _title,
@@ -163,6 +174,7 @@ class _CreateListingPageCopyWidgetState
         _phone,
         _city,
         _photoUrl,
+        _extraPhotos.join(','),
         FFAppState().idcategorysheet,
       ].join('\u0001');
 
@@ -228,8 +240,11 @@ class _CreateListingPageCopyWidgetState
   /// Окно выбора фото уже открыто — защита от двойного нажатия.
   bool _picking = false;
 
-  Future<void> _pickPhoto() async {
-    if (_uploading || _picking) return;
+  /// Выбор одного фото и загрузка в хранилище. Возвращает ссылку или null
+  /// (отменили, ошибка — сообщение уже показано). [setBusy] включает
+  /// спиннер на нужной плитке.
+  Future<String?> _pickAndUpload(void Function(bool busy) setBusy) async {
+    if (_uploading || _picking) return null;
     _picking = true;
     List<SelectedFile>? selectedMedia;
     try {
@@ -245,29 +260,20 @@ class _CreateListingPageCopyWidgetState
       // Например, доступ к камере/галерее запрещён — раньше кнопка молчала.
       debugPrint('Photo pick failed: $e');
       if (mounted) showAuthSnack(context, _t('cl2pherr'));
-      return;
+      return null;
     } finally {
       _picking = false;
     }
-    if (selectedMedia == null || selectedMedia.isEmpty || !mounted) return;
+    if (selectedMedia == null || selectedMedia.isEmpty || !mounted) {
+      return null;
+    }
     if (!selectedMedia
         .every((m) => validateFileFormat(m.storagePath, context))) {
-      return;
+      return null;
     }
 
-    safeSetState(() => _model.isDataUploading_uploadData89k = true);
+    setBusy(true);
     try {
-      final selectedUploadedFiles = selectedMedia
-          .map((m) => FFUploadedFile(
-                name: m.storagePath.split('/').last,
-                bytes: m.bytes,
-                height: m.dimensions?.height,
-                width: m.dimensions?.width,
-                blurHash: m.blurHash,
-                originalFilename: m.originalFilename,
-              ))
-          .toList();
-
       // Без таймаута при зависшей сети фото «грузилось» вечно, а
       // «Опубликовать» оставалось заблокированным.
       final downloadUrls = await uploadSupabaseStorageFiles(
@@ -275,29 +281,49 @@ class _CreateListingPageCopyWidgetState
         selectedFiles: selectedMedia,
       ).timeout(const Duration(seconds: 60));
 
-      if (selectedUploadedFiles.length == selectedMedia.length &&
-          downloadUrls.length == selectedMedia.length &&
+      if (downloadUrls.length == selectedMedia.length &&
           downloadUrls.isNotEmpty) {
         HapticFeedback.lightImpact();
-        safeSetState(() {
-          _model.uploadedLocalFile_uploadData89k = selectedUploadedFiles.first;
-          _model.uploadedFileUrl_uploadData89k = downloadUrls.first;
-        });
-      } else {
-        throw Exception('Upload returned no URL');
+        return downloadUrls.first;
       }
+      throw Exception('Upload returned no URL');
     } catch (e) {
       debugPrint('Photo upload failed: $e');
       if (mounted) showAuthSnack(context, _t('cl2pherr'));
+      return null;
     } finally {
-      safeSetState(() => _model.isDataUploading_uploadData89k = false);
+      setBusy(false);
     }
+  }
+
+  /// Обложка (первое фото): добавить или заменить.
+  Future<void> _pickPhoto() async {
+    final url = await _pickAndUpload((busy) =>
+        safeSetState(() => _model.isDataUploading_uploadData89k = busy));
+    if (url == null) return;
+    safeSetState(() => _model.uploadedFileUrl_uploadData89k = url);
+  }
+
+  /// Ещё одно фото после обложки.
+  Future<void> _addExtraPhoto() async {
+    if (_extraPhotos.length >= kMaxListingPhotos - 1) return;
+    final url =
+        await _pickAndUpload((busy) => safeSetState(() => _uploadingExtra = busy));
+    if (url == null || _extraPhotos.contains(url) || url == _photoUrl) return;
+    safeSetState(() => _extraPhotos.add(url));
+  }
+
+  void _removeExtraPhoto(int index) {
+    HapticFeedback.selectionClick();
+    safeSetState(() => _extraPhotos.removeAt(index));
   }
 
   void _removePhoto() {
     HapticFeedback.selectionClick();
     safeSetState(() {
-      _model.uploadedFileUrl_uploadData89k = '';
+      // Убрали обложку — обложкой становится следующее фото.
+      _model.uploadedFileUrl_uploadData89k =
+          _extraPhotos.isEmpty ? '' : _extraPhotos.removeAt(0);
       _model.uploadedLocalFile_uploadData89k = const FFUploadedFile();
     });
   }
@@ -363,6 +389,9 @@ class _CreateListingPageCopyWidgetState
         'phonnumber': phoneToStorage(_phone),
         'category_name': FFAppState().valuecategoryshit,
         'img': _photoUrl,
+        // Все фото по порядку — только когда в базе есть колонка images.
+        if (kMultiPhotoEnabled)
+          'images': listingPhotoUrls(_photoUrl, _extraPhotos),
         if (sellerName != null && sellerName.trim().isNotEmpty)
           'user_name': sellerName,
       };
@@ -632,7 +661,7 @@ class _CreateListingPageCopyWidgetState
           _section(_t('cl2sphoto')),
           _PhotoCard(
             url: _photoUrl,
-            uploading: _uploading,
+            uploading: _coverUploading,
             onPick: _pickPhoto,
             onRemove: _removePhoto,
             addLabel: _t('cl2phadd'),
@@ -641,6 +670,23 @@ class _CreateListingPageCopyWidgetState
             removeLabel: _t('cl2phdel'),
             loadingLabel: _t('clloading'),
           ),
+          if (kMultiPhotoEnabled && _photoUrl.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _ExtraPhotosRow(
+              photos: _extraPhotos,
+              uploading: _uploadingExtra,
+              canAdd: _extraPhotos.length < kMaxListingPhotos - 1 &&
+                  !_uploading,
+              onAdd: _addExtraPhoto,
+              onRemove: _removeExtraPhoto,
+              label: FFLocalizations.of(context).getVariableText(
+                ruText:
+                    'Ещё фото: ${_extraPhotos.length + 1} из $kMaxListingPhotos',
+                kyText:
+                    'Дагы сүрөт: ${_extraPhotos.length + 1} / $kMaxListingPhotos',
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -780,6 +826,133 @@ class _CategoryField extends StatelessWidget {
 
 /// Large photo slot: empty prompt, upload progress, or the photo itself
 /// with "replace" and "remove" controls.
+/// Фото после обложки: миниатюры с крестиком и плитка «+».
+class _ExtraPhotosRow extends StatelessWidget {
+  const _ExtraPhotosRow({
+    required this.photos,
+    required this.uploading,
+    required this.canAdd,
+    required this.onAdd,
+    required this.onRemove,
+    required this.label,
+  });
+
+  final List<String> photos;
+  final bool uploading;
+  final bool canAdd;
+  final VoidCallback onAdd;
+  final void Function(int index) onRemove;
+  final String label;
+
+  static const _size = 76.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: EkbFormColors.text2,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (var i = 0; i < photos.length; i++) _thumb(photos[i], i),
+            if (uploading)
+              _tile(
+                child: const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    color: EkbFormColors.accent,
+                  ),
+                ),
+              )
+            else if (canAdd)
+              Semantics(
+                button: true,
+                label: label,
+                child: _tile(
+                  onTap: onAdd,
+                  child: const Icon(
+                    Icons.add_photo_alternate_outlined,
+                    color: EkbFormColors.accent,
+                    size: 28,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _tile({required Widget child, VoidCallback? onTap}) => Material(
+        color: EkbFormColors.fill,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: SizedBox(
+            width: _size,
+            height: _size,
+            child: Center(child: child),
+          ),
+        ),
+      );
+
+  Widget _thumb(String url, int index) => SizedBox(
+        width: _size,
+        height: _size,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: CachedNetworkImage(
+                  imageUrl: url,
+                  cacheManager: EkbImageCacheManager.instance,
+                  fit: BoxFit.cover,
+                  placeholder: (_, __) =>
+                      Container(color: EkbFormColors.fill),
+                  errorWidget: (_, __, ___) =>
+                      Container(color: EkbFormColors.fill),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 4,
+              right: 4,
+              child: GestureDetector(
+                onTap: () => onRemove(index),
+                child: Container(
+                  width: 24,
+                  height: 24,
+                  decoration: const BoxDecoration(
+                    color: Color(0x99000000),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
 class _PhotoCard extends StatelessWidget {
   const _PhotoCard({
     required this.url,
