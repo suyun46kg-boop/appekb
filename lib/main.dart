@@ -288,11 +288,17 @@ class NavBarPageState extends State<NavBarPage> {
           if (_visitedTabs.contains(i))
             TickerMode(
               enabled: i == currentIndex,
-              child: KeyedSubtree(
-                key: i == 2
-                    ? ValueKey('favorites-$_favoritesGeneration-$uid')
-                    : ValueKey('tab-$i-$uid'),
-                child: _tabBody(i),
+              // Скрытые вкладки не участвуют в Hero-анимациях: иначе фото
+              // «вылетало» из невидимой главной при открытии объявления
+              // из «Найти».
+              child: HeroMode(
+                enabled: i == currentIndex,
+                child: KeyedSubtree(
+                  key: i == 2
+                      ? ValueKey('favorites-$_favoritesGeneration-$uid')
+                      : ValueKey('tab-$i-$uid'),
+                  child: _tabBody(i),
+                ),
               ),
             )
           else

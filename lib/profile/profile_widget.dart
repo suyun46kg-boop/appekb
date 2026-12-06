@@ -334,6 +334,13 @@ class _ProfileWidgetState extends State<ProfileWidget> {
       return;
     }
 
+    // История поиска и интересы хранятся на телефоне — после удаления
+    // аккаунта они не должны достаться следующему человеку.
+    await Searchpage22Model.clearStoredRecentSearches();
+    await InterestsService.clear();
+    InterestStrip.forget();
+    if (!context.mounted) return;
+
     GoRouter.of(context).prepareAuthEvent();
     await authManager.deleteUser(context);
   }
