@@ -12,7 +12,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23E70002'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%23FFCC00'/%3E%3C/svg%3E">
 <style>
   :root {
-    --bg: #F3F5F9; --card: #FFFFFF; --text: #0F172A; --text2: #64748B;
+    --bg: #F3F5F9; --card: #FFFFFF; --text: #0F172A; --text2: #475569;
     --accent: #2F3FBF; --red: #E70002; --sun: #FFCC00; --line: #E8EBF2;
   }
   * { box-sizing: border-box; }
@@ -31,7 +31,7 @@
   .logo i { width: 15px; height: 15px; border-radius: 50%; background: var(--sun); display: block; }
   header b { font-size: 17px; letter-spacing: .2px; }
   header span { color: var(--text2); font-size: 13px; }
-  .lang { margin-left: auto; font-size: 14px; color: var(--accent); background: none; border: 0; padding: 6px 4px; cursor: pointer; }
+  .lang { min-height: 44px; margin-left: auto; font-size: 14px; color: var(--accent); background: none; border: 0; padding: 6px 4px; cursor: pointer; }
 
   .gallery { position: relative; background: #E2E8F0; aspect-ratio: 4 / 3; overflow: hidden; }
   .track { display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
@@ -71,7 +71,7 @@
 <div class="wrap">
   <header>
     <div class="logo" aria-hidden="true"><i></i></div>
-    <div><b>EKBKG</b><br><span data-t="tagline"></span></div>
+    <div><b>EKBKG</b><br><span data-t="tagline">Екатеринбургдагы кыргыздардын жарнамалары</span></div>
     <button class="lang" id="lang" type="button"></button>
   </header>
   <main id="main">
@@ -84,7 +84,7 @@
 </div>
 <nav class="bar">
   <div class="bar-in">
-    <a class="btn btn-main" id="open" href="#" data-t="open"></a>
+    <a class="btn btn-main" id="open" href="#" data-t="open">Тиркемеде ачуу</a>
     <div class="stores">
       <a class="btn btn-store" href="https://play.google.com/store/apps/details?id=mycompany.ekbkyrgyzdar">Google Play</a>
       <a class="btn btn-store" href="https://apps.apple.com/kz/app/ekbkg/id6790087427?l=ru">App Store</a>
@@ -124,11 +124,20 @@
 
   var id = (location.pathname.match(/\/l\/([^\/?#]+)/) || [])[1] ||
            new URLSearchParams(location.search).get('id') || '';
-  id = decodeURIComponent(id).trim();
+  // Битый %-код в адресе не должен вешать страницу.
+  try { id = decodeURIComponent(id).trim(); } catch (e) { id = ''; }
 
   var listing = null, state = 'loading';
 
-  document.getElementById('open').href = 'ekbkyrgyzdar://ekbkyrgyzdar.com/l/' + encodeURIComponent(id);
+  // Android: если приложения нет — сразу Google Play (intent-ссылка с
+  // запасным адресом). iOS — схема приложения.
+  var appUrl = 'ekbkyrgyzdar://ekbkyrgyzdar.com/l/' + encodeURIComponent(id);
+  if (/Android/i.test(navigator.userAgent)) {
+    appUrl = 'intent://ekbkyrgyzdar.com/l/' + encodeURIComponent(id) +
+      '#Intent;scheme=ekbkyrgyzdar;package=mycompany.ekbkyrgyzdar;S.browser_fallback_url=' +
+      encodeURIComponent('https://play.google.com/store/apps/details?id=mycompany.ekbkyrgyzdar') + ';end';
+  }
+  document.getElementById('open').href = appUrl;
 
   function t(k) { return T[lang][k]; }
   function esc(s) {

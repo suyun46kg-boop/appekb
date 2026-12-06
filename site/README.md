@@ -26,6 +26,9 @@
        add_header Cache-Control "no-cache";
    }
    ```
+   Если в `server {}` уже есть свои `add_header` (например, HSTS), повторите
+   их внутри этого `location`: по правилам nginx при своём `add_header` в
+   location заголовки уровня server в нём не наследуются.
 3. `nginx -t && systemctl reload nginx`.
 4. Проверить: открыть в браузере телефона `https://ekbkyrgyz.site/l/<id любого объявления>`.
 
@@ -43,6 +46,15 @@
   `.well-known/assetlinks.json.example`, переименовать в `assetlinks.json` и
   положить на сайт по адресу `https://ekbkyrgyz.site/.well-known/assetlinks.json`.
   В приложении всё уже готово (intent-filter в AndroidManifest).
+  Весь домен проксируется в Supabase (Kong), поэтому файлу нужен свой блок
+  в nginx, рядом с блоком `/l/`:
+
+  ```nginx
+  location = /.well-known/assetlinks.json {
+      root /var/www/ekbkg-site;
+  }
+  ```
+  Файл класть в `/var/www/ekbkg-site/.well-known/assetlinks.json`.
 - **iOS:** нужно включить Associated Domains в аккаунте разработчика (команда
   Egor CHernyshov), добавить `applinks:ekbkyrgyz.site` в `Runner.entitlements` и
   выложить `apple-app-site-association`. Это делается отдельно — без включённой
