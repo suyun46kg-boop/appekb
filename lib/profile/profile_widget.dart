@@ -7,9 +7,12 @@ import '/main.dart';
 import '/searchpage22/searchpage22_model.dart';
 import '/services/ekb_image_cache.dart';
 import '/services/push_notification_service.dart';
+import '/services/share_links.dart';
 import '/theme/ekb_breakpoints.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'profile_model.dart';
@@ -197,6 +200,26 @@ class _ProfileWidgetState extends State<ProfileWidget> {
         ),
       ),
     );
+  }
+
+  /// «Пригласить друга»: системное окно «Поделиться» с текстом на языке
+  /// приложения и ссылкой на скачивание.
+  Future<void> _inviteFriend(BuildContext tileContext) async {
+    HapticFeedback.lightImpact();
+    final box = tileContext.findRenderObject() as RenderBox?;
+    final origin =
+        box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          text: ekbInviteText(FFLocalizations.of(context).languageCode),
+          // iPad: окно «Поделиться» открывается от этого пункта.
+          sharePositionOrigin: origin,
+        ),
+      );
+    } catch (e) {
+      debugPrint('Invite share error: $e');
+    }
   }
 
   Widget _menuTile({
@@ -515,6 +538,21 @@ class _ProfileWidgetState extends State<ProfileWidget> {
                           clipBehavior: Clip.antiAlias,
                           child: Column(
                             children: [
+                              // Для всех, и для гостей: приглашение со
+                              // ссылкой на скачивание.
+                              Builder(
+                                builder: (tileContext) => _menuTile(
+                                  icon: Icons.person_add_alt_1_rounded,
+                                  iconColor: const Color(0xFF15803D),
+                                  iconBg: const Color(0xFFECFDF3),
+                                  title: FFLocalizations.of(context)
+                                      .getVariableText(
+                                    ruText: 'Пригласить друга',
+                                    kyText: 'Досуңду чакыр',
+                                  ),
+                                  onTap: () => _inviteFriend(tileContext),
+                                ),
+                              ),
                               _menuTile(
                                 icon: Icons.list_alt_rounded,
                                 iconColor: _blue,
