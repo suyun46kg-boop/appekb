@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '/components/ekb_no_photo.dart';
+import '/backend/phone_utils.dart';
 import '/backend/supabase/supabase.dart';
 import '/auth/supabase_auth/auth_util.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -241,16 +242,8 @@ class _PagpageWidgetState extends State<PagpageWidget> {
     }
   }
 
-  /// Normalizes any phone input to an 11-digit number starting with the
-  /// Russian country code (7), e.g. '89991234567' -> '79991234567',
-  /// '+7 999 123-45-67' -> '79991234567', '9991234567' -> '79991234567'.
-  String _normalizedPhone(String raw) {
-    final digitsOnly = raw.replaceAll(RegExp(r'[^0-9]'), '');
-    final last10 = digitsOnly.length >= 10
-        ? digitsOnly.substring(digitsOnly.length - 10)
-        : digitsOnly.padLeft(10, '0');
-    return '7$last10';
-  }
+  /// Для tel:/wa.me: +7 и 8… → 7…, +996… без подмены на российский код.
+  String _normalizedPhone(String raw) => phoneDialDigits(raw);
 
   /// Открывает звонилку/WhatsApp. Если не вышло (iPad, нет приложения) —
   /// копирует номер и говорит об этом, а не молчит.

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '/backend/phone_utils.dart';
 import '/backend/supabase/supabase.dart';
 
 /// Магазины и услуги на главной (лента вместо баннеров).
@@ -121,14 +122,8 @@ List<EkbShop> sortShopsForUser(List<EkbShop> shops, List<String> recentIds) {
   return list;
 }
 
-/// Номер для wa.me: только цифры, российский 8XXXXXXXXXX → 7XXXXXXXXXX,
-/// 10 цифр → +7. Иначе — как есть (например, +996…).
-String whatsappDigits(String phone) {
-  var d = phone.replaceAll(RegExp(r'\D'), '');
-  if (d.length == 11 && d.startsWith('8')) d = '7${d.substring(1)}';
-  if (d.length == 10) d = '7$d';
-  return d;
-}
+/// Номер для wa.me — та же нормализация, что для звонка на странице объявления.
+String whatsappDigits(String phone) => phoneDialDigits(phone);
 
 /// Позиция корзины для текста заказа.
 class ShopOrderLine {
