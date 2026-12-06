@@ -6,6 +6,7 @@ import '/index.dart';
 import '/main.dart';
 import '/searchpage22/searchpage22_model.dart';
 import '/services/ekb_image_cache.dart';
+import '/services/interests_service.dart';
 import '/services/push_notification_service.dart';
 import '/services/share_links.dart';
 import '/theme/ekb_breakpoints.dart';
@@ -356,6 +357,7 @@ class _ProfileWidgetState extends State<ProfileWidget> {
                 // историю поиска, чтобы они не достались следующему.
                 await PushNotificationService.unlinkDeviceToken();
                 await Searchpage22Model.clearStoredRecentSearches();
+                await InterestsService.clear();
                 try {
                   router.prepareAuthEvent();
                   await authManager.signOut();

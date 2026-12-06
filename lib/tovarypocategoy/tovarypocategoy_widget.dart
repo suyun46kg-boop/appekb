@@ -11,6 +11,7 @@ import 'package:infinite_scroll_pagination/infinite_scroll_pagination.dart';
 import '/services/category_subscriptions.dart';
 import '/theme/ekb_breakpoints.dart';
 import '/theme/ekb_typography.dart';
+import '/services/interests_service.dart';
 import 'tovarypocategoy_model.dart';
 export 'tovarypocategoy_model.dart';
 
@@ -96,6 +97,7 @@ class _TovarypocategoyWidgetState extends State<TovarypocategoyWidget> {
     _model = createModel(context, () => TovarypocategoyModel());
     _pageDataFuture = _loadPageData();
     _loadSubscription();
+    InterestsService.recordView(_rootId);
   }
 
   Future<_CategoryPageData> _loadPageData() async {

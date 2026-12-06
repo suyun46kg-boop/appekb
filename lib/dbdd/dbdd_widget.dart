@@ -1,6 +1,7 @@
 import '/backend/api_requests/api_calls.dart';
 import '/backend/supabase/supabase.dart';
 import '/components/ekb_listing_card.dart';
+import '/components/interest_strip.dart';
 import '/components/shimmer_widgets.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
@@ -1154,6 +1155,7 @@ class _DbddWidgetState extends State<DbddWidget> {
                     if (!mounted) return;
                     if (ok) {
                       unawaited(_loadCategoryCounts());
+                      InterestStrip.reload.value++;
                       // Магазины тоже обновляем (старые остаются на экране,
                       // пока грузятся новые).
                       if (kShopsEnabled) {
@@ -1191,6 +1193,10 @@ class _DbddWidgetState extends State<DbddWidget> {
                         padding: const EdgeInsets.only(top: 10),
                         child: _categoriesGrid(context),
                       ),
+                    ),
+                    // «Сизге»: по интересам с этого телефона; нет — блока нет.
+                    const SliverToBoxAdapter(
+                      child: InterestStrip(horizontalPadding: _pageHPad),
                     ),
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(hPad, 10, hPad, 0),

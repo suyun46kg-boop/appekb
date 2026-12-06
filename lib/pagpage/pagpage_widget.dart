@@ -17,6 +17,7 @@ import '/services/ekb_image_url.dart';
 import '/services/share_links.dart';
 import '/services/favorites_service.dart';
 import '/services/listing_photos.dart';
+import '/services/interests_service.dart';
 import '/services/moderation_service.dart';
 import '/theme/ekb_breakpoints.dart';
 import 'pagpage_model.dart';
@@ -182,6 +183,8 @@ class _PagpageWidgetState extends State<PagpageWidget> {
       rethrow;
     }
     final listing = rows.isNotEmpty ? rows.first : null;
+    // Для подборки «Сизге» на главной (только на телефоне).
+    if (listing != null) InterestsService.recordView(listing.categoryId);
     final hasUserName = listing?.userName?.trim().isNotEmpty ?? false;
     final userId = listing?.userId;
     // Имя продавца — мелочь: догружаем отдельно, страницу не задерживаем.
