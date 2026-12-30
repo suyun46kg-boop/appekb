@@ -65,6 +65,13 @@ abstract final class CategoryParents {
     _loading = _load();
   }
 
+  /// Ждёт загрузку карты родителей (для интереса / пушей по категории).
+  static Future<void> ensureLoadedAsync() async {
+    if (parents.value.isNotEmpty) return;
+    ensureLoaded();
+    await _loading;
+  }
+
   static Future<void> _load() async {
     try {
       final rows = await CategoriesTable().queryRows(

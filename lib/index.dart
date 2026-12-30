@@ -17,3 +17,4 @@ export '/favorites/favorites_widget.dart' show FavoritesWidget;
 export '/notification_settings/notification_settings_widget.dart'
     show NotificationSettingsWidget;
 export '/welcome/welcome_widget.dart' show WelcomeWidget;
+export '/sabr_ai/sabr_ai_widget.dart' show SabrAiWidget;

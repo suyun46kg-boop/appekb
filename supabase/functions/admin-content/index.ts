@@ -5,6 +5,11 @@ import {
   isAdminRequest,
   jsonResponse,
 } from '../_shared/fcm.ts';
+import {
+  hasDeepseekCreds,
+  hasGigachatCreds,
+  hasGrokCreds,
+} from '../_shared/llm.ts';
 
 type Body = {
   action?: string;
@@ -18,7 +23,32 @@ type Body = {
   query?: string;
   decision?: string;
   reason?: string;
+  push?: boolean;
+  position?: number;
+  pinned_until?: string | null;
+  boost_enabled?: boolean;
+  boost_shares_needed?: number;
+  boost_cooldown_days?: number;
+  boost_push_enabled?: boolean;
+  boost_pin_days?: number;
+  llm_provider?: string;
+  llm_model?: string | null;
 };
+
+const listingFields = 'id, title, price, img, city';
+
+function withListing<T extends Record<string, unknown>>(row: T) {
+  const { listings, ...rest } = row as T & {
+    listings?: Record<string, unknown> | null;
+  };
+  return {
+    ...rest,
+    title: listings?.title ?? null,
+    price: listings?.price ?? null,
+    img: listings?.img ?? null,
+    city: listings?.city ?? null,
+  };
+}
 
 function supabaseAdmin() {
   return createClient(
@@ -258,6 +288,195 @@ Deno.serve(async (req) => {
           .limit(50);
         if (error) throw error;
         return jsonResponse({ items: data ?? [] });
+      }
+
+      // Sabr AI: выбор провайдера/модели без редеплоя (sabr_config.llm_settings).
+      case 'get_llm_settings': {
+        const { data, error } = await supabase
+          .from('sabr_config')
+          .select('value')
+          .eq('key', 'llm_settings')
+          .maybeSingle();
+        if (error) throw error;
+        const value = (data?.value ?? {}) as Record<string, unknown>;
+        return jsonResponse({
+          settings: {
+            provider: typeof value.provider === 'string' ? value.provider : 'auto',
+            model: typeof value.model === 'string' ? value.model : null,
+            available: {
+              gigachat: hasGigachatCreds(),
+              grok: hasGrokCreds(),
+              deepseek: hasDeepseekCreds(),
+              stub: true,
+              auto: true,
+            },
+            models: {
+              gigachat: [
+                'GigaChat/GigaChat-4-708B-A41',
+              ],
+              grok: ['grok-4.7', 'grok-4', 'grok-3'],
+              deepseek: ['deepseek-chat', 'deepseek-reasoner'],
+            },
+          },
+        });
+      }
+
+      case 'set_llm_settings': {
+        const allowed = new Set([
+          'auto',
+          'gigachat',
+          'grok',
+          'deepseek',
+          'stub',
+        ]);
+        const provider = (body.llm_provider ?? '').trim().toLowerCase();
+        if (!allowed.has(provider)) {
+          return jsonResponse(
+            { error: 'llm_provider: auto|gigachat|grok|deepseek|stub' },
+            400,
+          );
+        }
+        let model: string | null = null;
+        if (body.llm_model != null) {
+          const m = String(body.llm_model).trim();
+          model = m.length > 0 ? m.slice(0, 80) : null;
+        }
+        const value = { provider, model };
+        const { error } = await supabase.from('sabr_config').upsert(
+          {
+            key: 'llm_settings',
+            value,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'key' },
+        );
+        if (error) throw error;
+        return jsonResponse({ ok: true, settings: value });
+      }
+
+      // Поднятия и закрепления — supabase/listing_boost.sql.
+      case 'get_boost_settings': {
+        const { data, error } = await supabase
+          .from('app_config')
+          .select(
+            'boost_enabled, boost_shares_needed, boost_cooldown_days, boost_push_enabled, boost_pin_days',
+          )
+          .eq('id', 'default')
+          .maybeSingle();
+        if (error) throw error;
+        return jsonResponse({ settings: data });
+      }
+
+      case 'set_boost_settings': {
+        const patch: Record<string, unknown> = {};
+        if (typeof body.boost_enabled === 'boolean') {
+          patch.boost_enabled = body.boost_enabled;
+        }
+        if (typeof body.boost_push_enabled === 'boolean') {
+          patch.boost_push_enabled = body.boost_push_enabled;
+        }
+        const needed = Number(body.boost_shares_needed);
+        if (body.boost_shares_needed != null) {
+          if (!Number.isInteger(needed) || needed < 1 || needed > 50) {
+            return jsonResponse({ error: 'boost_shares_needed: 1..50' }, 400);
+          }
+          patch.boost_shares_needed = needed;
+        }
+        const cooldown = Number(body.boost_cooldown_days);
+        if (body.boost_cooldown_days != null) {
+          if (!Number.isInteger(cooldown) || cooldown < 0 || cooldown > 365) {
+            return jsonResponse({ error: 'boost_cooldown_days: 0..365' }, 400);
+          }
+          patch.boost_cooldown_days = cooldown;
+        }
+        const pinDays = Number(body.boost_pin_days);
+        if (body.boost_pin_days != null) {
+          if (!Number.isInteger(pinDays) || pinDays < 0 || pinDays > 30) {
+            return jsonResponse({ error: 'boost_pin_days: 0..30' }, 400);
+          }
+          patch.boost_pin_days = pinDays;
+        }
+        if (Object.keys(patch).length === 0) {
+          return jsonResponse({ error: 'nothing to update' }, 400);
+        }
+        const { error } = await supabase
+          .from('app_config')
+          .update({ ...patch, updated_at: new Date().toISOString() })
+          .eq('id', 'default');
+        if (error) throw error;
+        return jsonResponse({ ok: true });
+      }
+
+      case 'list_boosts': {
+        const { data, error } = await supabase
+          .from('listing_boosts')
+          .select(`id, listing_id, source, created_at, listings(${listingFields})`)
+          .order('created_at', { ascending: false })
+          .limit(100);
+        if (error) throw error;
+        return jsonResponse({ items: (data ?? []).map(withListing) });
+      }
+
+      case 'boost_listing': {
+        const listingId = body.listing_id?.trim();
+        if (!listingId) {
+          return jsonResponse({ error: 'listing_id is required' }, 400);
+        }
+        const { error } = await supabase.rpc('admin_boost_listing', {
+          p_listing_id: listingId,
+          p_push: body.push === true,
+        });
+        if (error) throw error;
+        return jsonResponse({ ok: true });
+      }
+
+      case 'list_pins': {
+        const { data, error } = await supabase
+          .from('listing_pins')
+          .select(
+            `listing_id, position, pinned_until, created_at, listings(${listingFields})`,
+          )
+          .order('position', { ascending: true });
+        if (error) throw error;
+        return jsonResponse({ items: (data ?? []).map(withListing) });
+      }
+
+      case 'add_pin': {
+        const listingId = body.listing_id?.trim();
+        if (!listingId) {
+          return jsonResponse({ error: 'listing_id is required' }, 400);
+        }
+        let pinnedUntil: string | null = null;
+        if (body.pinned_until) {
+          const until = new Date(body.pinned_until);
+          if (Number.isNaN(until.getTime())) {
+            return jsonResponse({ error: 'invalid pinned_until' }, 400);
+          }
+          pinnedUntil = until.toISOString();
+        }
+        const { error } = await supabase.from('listing_pins').upsert(
+          {
+            listing_id: listingId,
+            position: Number.isInteger(body.position) ? body.position : 0,
+            pinned_until: pinnedUntil,
+          },
+          { onConflict: 'listing_id' },
+        );
+        if (error) throw error;
+        return jsonResponse({ ok: true });
+      }
+
+      case 'delete_pin': {
+        const listingId = body.listing_id?.trim();
+        if (!listingId) {
+          return jsonResponse({ error: 'listing_id is required' }, 400);
+        }
+        const { error } = await supabase
+          .from('listing_pins')
+          .delete()
+          .eq('listing_id', listingId);
+        if (error) throw error;
+        return jsonResponse({ ok: true });
       }
 
       default:

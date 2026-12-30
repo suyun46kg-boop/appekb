@@ -16,6 +16,8 @@ import '/backend/supabase/supabase.dart';
 import '/firebase_options.dart';
 import '/components/notification_permission_sheet.dart';
 import '/flutter_flow/nav/nav.dart';
+import 'analytics_service.dart';
+import 'category_interests.dart';
 import 'category_subscriptions.dart';
 
 const _androidChannelId = 'ekbkyrgyzdar_default';
@@ -146,7 +148,12 @@ class PushNotificationService {
 
       final platform = Platform.isIOS ? 'ios' : 'android';
       final userId = currentUserUid.isEmpty ? null : currentUserUid;
-      final categoryIds = (await CategorySubscriptions.load()).toList()..sort();
+      // Permanent bell + temporary 3-day interests (search / engagement).
+      final categoryIds = {
+        ...await CategorySubscriptions.load(),
+        ...await CategoryInterests.activeIds(),
+      }.toList()
+        ..sort();
       final row = {
         'user_id': userId,
         'fcm_token': token,
@@ -212,6 +219,9 @@ class PushNotificationService {
       return true;
     }
   }
+
+  /// Welcome уже показал системный запрос — не спрашивать снова через 15 с.
+  static Future<void> markPermissionPrompted() => _markPrompted();
 
   static Future<void> _markPrompted() async {
     try {
@@ -474,6 +484,11 @@ class PushNotificationService {
 
     final data = Uri.splitQueryString(payload);
     final route = data['route'];
+    AnalyticsService.track('push_open', {
+      if (route != null && route.isNotEmpty)
+        'route': route.length > 80 ? route.substring(0, 80) : route,
+      if ((data['type'] ?? '').isNotEmpty) 'type': data['type'],
+    });
     if (route == null || route.isEmpty) {
       return;
     }
@@ -497,7 +512,7 @@ class PushNotificationService {
       // Объявление — поверх текущего экрана: «Назад» вернёт туда, где был
       // человек, а незаконченная форма объявления не пропадёт.
       if (target.startsWith('/pagpage')) {
-        context.push(target);
+        context.push(withPushSource(target));
       } else {
         context.go(target);
       }
@@ -510,6 +525,16 @@ class PushNotificationService {
   @visibleForTesting
   static String normalizeRoute(String route) =>
       route.startsWith('/') ? route : '/$route';
+
+  /// Помечает объявление как открытое из пуша (для аналитики).
+  @visibleForTesting
+  static String withPushSource(String target) {
+    final uri = Uri.tryParse(target);
+    if (uri == null) return target;
+    return uri.replace(
+      queryParameters: {...uri.queryParameters, 'src': 'push'},
+    ).toString();
+  }
 
   static String _encodePayload(Map<String, dynamic> data) {
     return data.entries

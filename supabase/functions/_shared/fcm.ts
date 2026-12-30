@@ -192,6 +192,14 @@ export async function sendToTokens(
 
   if (deadTokens.length > 0) {
     await supabase.from('device_tokens').delete().in('fcm_token', deadTokens);
+    try {
+      await supabase
+        .from('category_interests')
+        .delete()
+        .in('fcm_token', deadTokens);
+    } catch {
+      // Table may not be applied yet on older deployments.
+    }
   }
 
   return { sentCount, removedCount: deadTokens.length, failures };

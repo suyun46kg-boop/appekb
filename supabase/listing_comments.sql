@@ -17,6 +17,15 @@ create table if not exists public.listing_comments (
 create index if not exists listing_comments_listing_idx
   on public.listing_comments (listing_id, created_at desc);
 
+-- Ответ на комментарий: тому, кому ответили, приходит уведомление.
+alter table public.listing_comments
+  add column if not exists reply_to uuid
+    references public.listing_comments(id) on delete set null;
+
+-- Лимит частоты считается по автору.
+create index if not exists listing_comments_user_idx
+  on public.listing_comments (user_id, created_at desc);
+
 create table if not exists public.listing_comment_reports (
   id          uuid primary key default gen_random_uuid(),
   comment_id  uuid not null references public.listing_comments(id) on delete cascade,
@@ -103,7 +112,69 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  last_minute int;
+  last_hour int;
+  phone text;
+  word text;
+  number_run int := 0;
 begin
+  -- Без ссылок и телефонов (10+ цифр): «пишите в WhatsApp …» — частая схема
+  -- обмана. Те же правила — в приложении (commentHasContacts).
+  if new.text ~* '(https?://|www\.|\m[a-z0-9-]+\.(ru|com|kg|me|org|net|site|io|app|link|ly|su|рф)\M)' then
+    raise exception 'comment_contacts' using errcode = 'P0001';
+  end if;
+  for phone in
+    select m[1] from regexp_matches(new.text, '(\+?\d[\d\s().-]{6,}\d)', 'g') as m
+  loop
+    if length(regexp_replace(phone, '\D', '', 'g')) >= 10 then
+      raise exception 'comment_contacts' using errcode = 'P0001';
+    end if;
+  end loop;
+  -- @ник в Telegram / Instagram.
+  if new.text ~* '(^|[^a-z0-9_])@[a-z0-9_]{4,}' then
+    raise exception 'comment_contacts' using errcode = 'P0001';
+  end if;
+  -- Номер словами: 6+ числительных (ru, ky) или групп цифр подряд.
+  foreach word in array regexp_split_to_array(lower(new.text), '[^a-zа-яёөүң0-9]+')
+  loop
+    continue when word = '';
+    if word ~ ('^(\d+|плюс|ноль|нуль|один|одна|два|две|три|четыре|пять|шесть|'
+        'семь|восемь|девять|десять|одиннадцать|двенадцать|тринадцать|'
+        'четырнадцать|пятнадцать|шестнадцать|семнадцать|восемнадцать|'
+        'девятнадцать|двадцать|тридцать|сорок|пятьдесят|шестьдесят|семьдесят|'
+        'восемьдесят|девяносто|сто|двести|триста|четыреста|пятьсот|шестьсот|'
+        'семьсот|восемьсот|девятьсот|нөл|бир|эки|үч|төрт|беш|алты|жети|сегиз|'
+        'тогуз|он|жыйырма|отуз|кырк|элүү|алтымыш|жетимиш|сексен|токсон|жүз)$') then
+      number_run := number_run + 1;
+      if number_run >= 6 then
+        raise exception 'comment_contacts' using errcode = 'P0001';
+      end if;
+    else
+      number_run := 0;
+    end if;
+  end loop;
+
+  -- Против спама: не больше 5 комментариев в минуту и 30 в час.
+  -- Приложение узнаёт ошибку по тексту comment_rate_limit.
+  select count(*) filter (where created_at > now() - interval '1 minute'),
+         count(*)
+    into last_minute, last_hour
+  from public.listing_comments
+  where user_id = new.user_id and created_at > now() - interval '1 hour';
+  if last_minute >= 5 or last_hour >= 30 then
+    raise exception 'comment_rate_limit' using errcode = 'P0001';
+  end if;
+
+  -- Ответить можно только на видимый комментарий того же объявления.
+  if new.reply_to is not null and not exists (
+    select 1 from public.listing_comments c
+    where c.id = new.reply_to and c.listing_id = new.listing_id
+      and not c.is_hidden
+  ) then
+    new.reply_to := null;
+  end if;
+
   new.created_at := now();
   new.is_hidden := false;
   new.user_name := coalesce((
@@ -119,6 +190,42 @@ drop trigger if exists listing_comment_before_insert_trigger on public.listing_c
 create trigger listing_comment_before_insert_trigger
   before insert on public.listing_comments
   for each row execute function public.listing_comment_before_insert();
+
+-- Уведомление продавцу о новом комментарии и тому, кому ответили
+-- (функция notify-comment). Настройки — те же, что у пушей о новых
+-- объявлениях (private.push_settings, category_push.sql).
+create or replace function public.listing_comment_notify()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  settings private.push_settings%rowtype;
+begin
+  select * into settings from private.push_settings where id = 1;
+  if settings.functions_url is not null and settings.admin_key is not null then
+    perform net.http_post(
+      url := settings.functions_url || '/notify-comment',
+      headers := jsonb_build_object(
+        'Content-Type', 'application/json',
+        'x-admin-key', settings.admin_key
+      ),
+      body := jsonb_build_object('comment_id', new.id)
+    );
+  end if;
+  return new;
+exception when others then
+  -- Комментарий важнее уведомления: ошибка пуша не отменяет вставку.
+  raise warning 'listing_comment_notify: %', sqlerrm;
+  return new;
+end
+$$;
+
+drop trigger if exists listing_comment_notify_trigger on public.listing_comments;
+create trigger listing_comment_notify_trigger
+  after insert on public.listing_comments
+  for each row execute function public.listing_comment_notify();
 
 -- После применения: в lib/services/comments_service.dart поменять
 -- defaultValue у kCommentsEnabled на true и выпустить обновление.

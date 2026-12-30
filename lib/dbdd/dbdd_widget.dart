@@ -1,10 +1,12 @@
 import '/backend/api_requests/api_calls.dart';
 import '/backend/supabase/supabase.dart';
 import '/components/ekb_listing_card.dart';
-import '/components/interest_strip.dart';
+import '/components/dos_face.dart';
 import '/components/shimmer_widgets.dart';
+import '/components/typing_hint.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
+import '/sabr_ai/sabr_engine.dart' show kSabrAiEnabled;
 import '/services/ekb_image_cache.dart';
 import '/services/shops_service.dart';
 import '/shops/shops_strip.dart';
@@ -18,6 +20,7 @@ import 'package:smooth_page_indicator/smooth_page_indicator.dart'
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/services.dart';
 import 'package:infinite_scroll_pagination/infinite_scroll_pagination.dart';
 import 'category_block_background.dart';
 import 'dbdd_model.dart';
@@ -352,7 +355,6 @@ class _DbddWidgetState extends State<DbddWidget> {
   }
 
   Widget _header(BuildContext context) {
-    final lang = FFLocalizations.of(context).languageCode;
     final topPad = MediaQuery.paddingOf(context).top;
 
     return EkbAppBarBackground(
@@ -364,9 +366,11 @@ class _DbddWidgetState extends State<DbddWidget> {
             height: 46,
             child: Row(
               children: [
-                _langSwitch(context, lang),
-                const SizedBox(width: 12),
                 Expanded(child: _searchBar(context)),
+                if (kSabrAiEnabled) ...[
+                  const SizedBox(width: 8),
+                  _dosAiButton(context),
+                ],
               ],
             ),
           ),
@@ -375,87 +379,55 @@ class _DbddWidgetState extends State<DbddWidget> {
     );
   }
 
-  Widget _langSwitch(BuildContext context, String lang) {
-    Widget langBtn(String code, String label, VoidCallback onTap) {
-      final active = lang == code;
-      return InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: active ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Text(
-            label,
-            style: EkbTypography.inter(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.4,
-              color: active ? _blue : Colors.white.withValues(alpha: 0.88),
-            ),
-          ),
+  Widget _dosAiButton(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Dos Ai',
+      child: GestureDetector(
+        // Фона у кнопки нет — нажатие ловим по всему квадрату 46×46.
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.lightImpact();
+          context.pushNamed(SabrAiWidget.routeName);
+        },
+        child: const SizedBox(
+          width: 46,
+          height: 46,
+          child: Center(child: DosFace(size: 42, shimmer: true)),
         ),
-      );
-    }
-
-    return Container(
-      height: 46,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.15),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          langBtn(
-            'ky',
-            FFLocalizations.of(context).getText('l8qpitx7' /* KG */),
-            () => setAppLanguage(context, 'ky'),
-          ),
-          langBtn(
-            'ru',
-            FFLocalizations.of(context).getText('qai395nv' /* RU */),
-            () => setAppLanguage(context, 'ru'),
-          ),
-        ],
       ),
     );
   }
 
   Widget _searchBar(BuildContext context) {
+    final l10n = FFLocalizations.of(context);
     return InkWell(
       onTap: () => context.pushNamed(Searchpage22Widget.routeName),
       borderRadius: BorderRadius.circular(999),
       child: Container(
         height: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.only(left: 28, right: 16),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(999),
           boxShadow: _shadowBanner,
         ),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             const Icon(Icons.search_rounded, color: _text3, size: 18),
             const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                FFLocalizations.of(context).getText('fmw9cm8g' /* Найти */),
-                textAlign: TextAlign.center,
+            // Слева, а не по центру: иначе строка прыгала бы на каждой букве.
+            Expanded(
+              child: TypingHint(
+                words: [
+                  l10n.getText('cukp48gd' /* Квартира */),
+                  l10n.getText('me5sh2dc' /* Работа */),
+                  l10n.getText('r4qsbrdp' /* Авто */),
+                ],
+                fallback: l10n.getText('fmw9cm8g' /* Найти */),
                 style: EkbTypography.searchHint,
-                overflow: TextOverflow.ellipsis,
               ),
             ),
-            // Invisible spacer mirroring the icon + gap width, so the text
-            // above stays perfectly centered while the icon "follows" it.
-            const SizedBox(width: 26),
           ],
         ),
       ),
@@ -1072,6 +1044,9 @@ class _DbddWidgetState extends State<DbddWidget> {
                           ),
                           cacheManager: EkbImageCacheManager.instance,
                           fit: BoxFit.cover,
+                          memCacheWidth: (MediaQuery.sizeOf(context).width *
+                                  MediaQuery.devicePixelRatioOf(context))
+                              .round(),
                           fadeInDuration: const Duration(milliseconds: 250),
                           placeholder: (_, __) => _bannerShimmer(),
                           errorWidget: (_, url, error) {
@@ -1155,11 +1130,12 @@ class _DbddWidgetState extends State<DbddWidget> {
                     if (!mounted) return;
                     if (ok) {
                       unawaited(_loadCategoryCounts());
-                      InterestStrip.reload.value++;
                       // Магазины тоже обновляем (старые остаются на экране,
                       // пока грузятся новые).
                       if (kShopsEnabled) {
-                        setState(() => _shopsFuture = _loadShops());
+                        setState(() {
+                          _shopsFuture = _loadShops();
+                        });
                       }
                       if (_carouselFailed) {
                         setState(() {
@@ -1193,10 +1169,6 @@ class _DbddWidgetState extends State<DbddWidget> {
                         padding: const EdgeInsets.only(top: 10),
                         child: _categoriesGrid(context),
                       ),
-                    ),
-                    // «Сизге»: по интересам с этого телефона; нет — блока нет.
-                    const SliverToBoxAdapter(
-                      child: InterestStrip(horizontalPadding: _pageHPad),
                     ),
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(hPad, 10, hPad, 0),
@@ -1239,7 +1211,8 @@ class _DbddWidgetState extends State<DbddWidget> {
                             ),
                           ),
                           itemBuilder: (context, item, index) =>
-                              EkbListingCard.fromJson(item, hero: true),
+                              EkbListingCard.fromJson(item,
+                                  hero: true, source: 'feed'),
                         ),
                       ),
                     ),

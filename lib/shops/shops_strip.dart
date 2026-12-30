@@ -204,6 +204,7 @@ Widget shopLogo(EkbShop shop, double size, {double radius = 12}) {
             imageUrl: shop.logoUrl,
             cacheManager: EkbImageCacheManager.instance,
             fit: BoxFit.cover,
+            memCacheWidth: (size * 3).round(),
             errorWidget: (_, __, ___) => initials(),
           ),
   );

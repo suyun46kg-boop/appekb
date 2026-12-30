@@ -123,10 +123,8 @@ class ModerationService {
       } on PostgrestException catch (e) {
         if (e.code == '23505') return; // уже жаловался — это успех
         debugPrint('guest report failed: ${e.code} ${e.message}');
-      } catch (e) {
-        debugPrint('guest report failed: $e');
+        rethrow;
       }
-      // Для гостя без окна ошибки, как и раньше.
       return;
     }
 

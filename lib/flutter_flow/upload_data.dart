@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -31,6 +32,7 @@ class SelectedFile {
     this.dimensions,
     this.blurHash,
     this.originalFilename = '',
+    this.byteLength,
   });
   final String storagePath;
   final String? filePath;
@@ -38,6 +40,11 @@ class SelectedFile {
   final MediaDimensions? dimensions;
   final String? blurHash;
   final String originalFilename;
+
+  /// Размер файла, если байты не читали в память (видео на телефоне).
+  final int? byteLength;
+
+  int get sizeInBytes => bytes.isNotEmpty ? bytes.length : (byteLength ?? 0);
 }
 
 class MediaDimensions {
@@ -199,8 +206,10 @@ Future<List<SelectedFile>?> selectMedia({
   bool isVideo = false,
   MediaSource mediaSource = MediaSource.camera,
   bool multiImage = false,
+  int? limit,
   bool includeDimensions = false,
   bool includeBlurHash = false,
+  Duration? maxDuration,
 }) async {
   final picker = ImagePicker();
 
@@ -209,12 +218,17 @@ Future<List<SelectedFile>?> selectMedia({
       maxWidth: maxWidth,
       maxHeight: maxHeight,
       imageQuality: imageQuality,
+      // Платформа не принимает лимит меньше 2. Лишнее отрежет вызывающий код.
+      limit: limit != null && limit >= 2 ? limit : null,
     );
     final pickedMedia = await pickedMediaFuture;
     if (pickedMedia.isEmpty) {
       return null;
     }
-    return Future.wait(pickedMedia.asMap().entries.map((e) async {
+    final capped = limit != null && limit > 0 && pickedMedia.length > limit
+        ? pickedMedia.sublist(0, limit)
+        : pickedMedia;
+    return Future.wait(capped.asMap().entries.map((e) async {
       final index = e.key;
       final media = e.value;
       final mediaBytes = await media.readAsBytes();
@@ -239,7 +253,7 @@ Future<List<SelectedFile>?> selectMedia({
       ? ImageSource.camera
       : ImageSource.gallery;
   final pickedMediaFuture = isVideo
-      ? picker.pickVideo(source: source)
+      ? picker.pickVideo(source: source, maxDuration: maxDuration)
       : picker.pickImage(
           maxWidth: maxWidth,
           maxHeight: maxHeight,
@@ -247,11 +261,27 @@ Future<List<SelectedFile>?> selectMedia({
           source: source,
         );
   final pickedMedia = await pickedMediaFuture;
-  final mediaBytes = await pickedMedia?.readAsBytes();
-  if (mediaBytes == null) {
+  if (pickedMedia == null) {
     return null;
   }
-  final path = _getStoragePath(storageFolderPath, pickedMedia!.name, isVideo);
+
+  // Видео на телефоне не читаем целиком в память: ролик до 40 МБ.
+  final keepOnDisk = isVideo && !kIsWeb && pickedMedia.path.isNotEmpty;
+  final mediaBytes =
+      keepOnDisk ? Uint8List(0) : await pickedMedia.readAsBytes();
+  if (!keepOnDisk && mediaBytes.isEmpty) {
+    return null;
+  }
+  final diskLength =
+      keepOnDisk ? await File(pickedMedia.path).length() : mediaBytes.length;
+  if (diskLength <= 0) {
+    return null;
+  }
+  final path = _getStoragePath(
+    storageFolderPath,
+    pickedMedia.name,
+    isVideo,
+  );
   final dimensions = includeDimensions
       ? isVideo
           ? _getVideoDimensions(pickedMedia.path)
@@ -265,11 +295,12 @@ Future<List<SelectedFile>?> selectMedia({
       bytes: mediaBytes,
       dimensions: await dimensions,
       originalFilename: pickedMedia.name,
+      byteLength: diskLength,
     ),
   ];
 }
 
-bool validateFileFormat(String filePath, BuildContext context) {
+bool fileFormatAllowed(String filePath) {
   final mimeType = mime(filePath)?.toLowerCase();
   final ext = filePath.split('.').last.toLowerCase();
   const validExtensions = {
@@ -284,13 +315,14 @@ bool validateFileFormat(String filePath, BuildContext context) {
     'mp4',
     'mov',
   };
-
-  if ((mimeType != null &&
+  return (mimeType != null &&
           (allowedFormats.contains(mimeType) ||
               mimeType.startsWith('image/'))) ||
-      validExtensions.contains(ext)) {
-    return true;
-  }
+      validExtensions.contains(ext);
+}
+
+bool validateFileFormat(String filePath, BuildContext context) {
+  if (fileFormatAllowed(filePath)) return true;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
@@ -385,11 +417,29 @@ Future<MediaDimensions> _getImageDimensions(Uint8List mediaBytes) async {
 }
 
 Future<MediaDimensions> _getVideoDimensions(String path) async {
-  final VideoPlayerController videoPlayerController =
-      VideoPlayerController.asset(path);
+  final videoPlayerController = kIsWeb
+      ? VideoPlayerController.networkUrl(Uri.parse(path))
+      : VideoPlayerController.file(File(path));
   await videoPlayerController.initialize();
   final size = videoPlayerController.value.size;
+  await videoPlayerController.dispose();
   return MediaDimensions(width: size.width, height: size.height);
+}
+
+/// Длительность ролика. null — файл не открылся.
+Future<Duration?> videoFileDuration(String path) async {
+  if (path.isEmpty) return null;
+  final controller = kIsWeb
+      ? VideoPlayerController.networkUrl(Uri.parse(path))
+      : VideoPlayerController.file(File(path));
+  try {
+    await controller.initialize();
+    return controller.value.duration;
+  } catch (_) {
+    return null;
+  } finally {
+    await controller.dispose();
+  }
 }
 
 String _getStoragePath(
@@ -402,7 +452,9 @@ String _getStoragePath(
   final timestamp = DateTime.now().microsecondsSinceEpoch;
   // Workaround fixed by https://github.com/flutter/plugins/pull/3685
   // (not yet in stable).
-  final ext = isVideo ? 'mp4' : filePath.split('.').last;
+  // Видео сохраняем с исходным расширением: .mov, переименованный в .mp4,
+  // на части телефонов потом не открывается.
+  final ext = isVideo ? _videoStorageExt(filePath) : filePath.split('.').last;
   final indexStr = index != null ? '_$index' : '';
   return '$pathPrefix/$timestamp$indexStr.$ext';
 }
@@ -440,6 +492,14 @@ void showUploadMessage(
         duration: showLoading ? const Duration(days: 1) : const Duration(seconds: 4),
       ),
     );
+}
+
+String _videoStorageExt(String filePath) {
+  final name = filePath.split(RegExp(r'[\\/]')).last;
+  final dot = name.lastIndexOf('.');
+  final ext = dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';
+  if (ext == 'mov' || ext == 'mp4') return ext;
+  return 'mp4';
 }
 
 String? _removeTrailingSlash(String? path) => path != null && path.endsWith('/')

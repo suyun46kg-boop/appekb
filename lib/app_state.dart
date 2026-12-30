@@ -90,14 +90,12 @@ class FFAppState extends ChangeNotifier {
   String get valuecategoryshit => _valuecategoryshit;
   set valuecategoryshit(String value) {
     _valuecategoryshit = value;
-    notifyListeners();
   }
 
   int _idcategorysheet = 0;
   int get idcategorysheet => _idcategorysheet;
   set idcategorysheet(int value) {
     _idcategorysheet = value;
-    notifyListeners();
   }
 
   String _emtytext = 'ечего не возможного';

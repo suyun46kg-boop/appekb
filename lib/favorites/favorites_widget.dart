@@ -1,4 +1,5 @@
 import '/components/ekb_no_photo.dart';
+import '/components/ekb_play_badge.dart';
 import 'dart:async';
 
 import '/dbdd/category_block_background.dart';
@@ -41,12 +42,39 @@ class _FavoritesWidgetState extends State<FavoritesWidget> {
   void initState() {
     super.initState();
     _model = createModel(context, () => FavoritesModel());
+    FavoritesService.revision.addListener(_onFavoritesChanged);
   }
 
   @override
   void dispose() {
+    FavoritesService.revision.removeListener(_onFavoritesChanged);
     _model.dispose();
     super.dispose();
+  }
+
+  /// Экран на виду (не скрытая вкладка и не перекрыт страницей объявления).
+  bool _visible = true;
+
+  /// Лайк сняли/поставили, пока экран был скрыт — обновим, когда покажется.
+  bool _stale = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _visible = TickerMode.valuesOf(context).enabled;
+    if (_visible && _stale) {
+      _stale = false;
+      // build() идёт следом — setState не нужен.
+      _model.requestCompleter = null;
+    }
+  }
+
+  void _onFavoritesChanged() {
+    if (_visible) {
+      _reload();
+    } else {
+      _stale = true;
+    }
   }
 
   void _reload() {
@@ -64,8 +92,8 @@ class _FavoritesWidgetState extends State<FavoritesWidget> {
   }
 
   Future<void> _removeFavorite(String id) async {
+    // Список обновит слушатель FavoritesService.revision.
     await FavoritesService.remove(id);
-    _reload();
   }
 
   Widget _placeholderImage(int? categoryId) =>
@@ -124,6 +152,7 @@ class _FavoritesWidgetState extends State<FavoritesWidget> {
         PagpageWidget.routeName,
         queryParameters: {
           'idproductpage': serializeParam(listing.id, ParamType.String),
+          'src': 'favorites',
         }.withoutNulls,
       ),
       borderRadius: BorderRadius.circular(5),
@@ -155,7 +184,12 @@ class _FavoritesWidgetState extends State<FavoritesWidget> {
               SizedBox(
                 width: 100,
                 height: 104,
-                child: _listingImage(context, listing.img, listing.categoryId),
+                child: EkbVideoCover(
+                  imageUrl: listing.img,
+                  badgeSize: 34,
+                  child:
+                      _listingImage(context, listing.img, listing.categoryId),
+                ),
               ),
               Expanded(
                 child: Padding(

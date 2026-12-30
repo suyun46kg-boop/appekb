@@ -1,3 +1,5 @@
+import 'listing_video.dart';
+
 /// Несколько фото в объявлении (до 5).
 ///
 /// Колонка `listings.images` применена (supabase/listing_images.sql).
@@ -13,11 +15,12 @@ const int kMaxListingPhotos = 5;
 
 /// Все фото объявления по порядку: обложка (`img`) первой, затем остальные
 /// из `images`, без пустых и повторов, не больше [kMaxListingPhotos].
+/// Кадр из видео в `img` — не фото продавца, его пропускаем.
 List<String> listingPhotoUrls(String? img, List<String>? images) {
   final result = <String>[];
   void add(String? url) {
     final u = (url ?? '').trim();
-    if (u.isEmpty || result.contains(u)) return;
+    if (u.isEmpty || result.contains(u) || isListingVideoPoster(u)) return;
     if (result.length < kMaxListingPhotos) result.add(u);
   }
 

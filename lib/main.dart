@@ -19,7 +19,9 @@ import 'index.dart';
 import 'components/app_update_widgets.dart';
 import 'components/ekb_bottom_nav.dart';
 import 'components/ekb_navigation_rail.dart';
+import 'services/analytics_service.dart';
 import 'services/app_update_service.dart';
+import 'services/crash_reporting.dart';
 import 'services/feed_cache.dart';
 import 'services/push_notification_service.dart';
 import 'theme/ekb_breakpoints.dart';
@@ -39,7 +41,10 @@ void main() async {
     _safeInit('theme', FlutterFlowTheme.initialize),
     _safeInit('push-bootstrap', PushNotificationService.bootstrap),
     _safeInit('feed-cache', FeedCache.load),
+    _safeInit('analytics', AnalyticsService.bootstrap),
   ]);
+  // После push-bootstrap: Firebase уже запущен.
+  await _safeInit('crash-reporting', CrashReporting.initialize);
 
   final appState = FFAppState();
   await appState.initializePersistedState();
@@ -109,6 +114,7 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
     // Channels + FCM token after first frame — keeps splash short.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _safeInit('push', PushNotificationService.initialize);
+      AnalyticsService.trackAppOpen();
     });
     _initializeApp();
     _schedulePermissionPrompt();
@@ -249,7 +255,10 @@ class NavBarPageState extends State<NavBarPage> {
   @override
   void initState() {
     super.initState();
-    _currentPageName = widget.initialPage ?? _currentPageName;
+    final requested = widget.initialPage;
+    if (requested != null && requested.isNotEmpty) {
+      _currentPageName = requested;
+    }
     _currentPage = widget.page;
   }
 
@@ -355,11 +364,11 @@ class NavBarPageState extends State<NavBarPage> {
   Widget _buildBottomNav(BuildContext context, int currentIndex) {
     return EkbBottomNavBar(
       currentIndex: currentIndex,
-      homeLabel: FFLocalizations.of(context).getText('528yx56i' /* Гланая */),
+      homeLabel: FFLocalizations.of(context).getText('528yx56i' /* Главная */),
       searchLabel: FFLocalizations.of(context).getText('6pwnu7xf' /* Найти */),
       createLabel: FFLocalizations.of(context).getText('c5j5d6pi' /* Объявление */),
       listingsLabel: FFLocalizations.of(context).getText('favnavlbl' /* Нравится */),
-      profileLabel: FFLocalizations.of(context).getText('wg3pzmio' /* профиль */),
+      profileLabel: FFLocalizations.of(context).getText('wg3pzmio' /* Профиль */),
       onHomeTap: () => _switchTab(0),
       onSearchTap: () => _switchTab(1),
       onCreateTap: () => _openCreateListingFlow(context),
@@ -371,11 +380,11 @@ class NavBarPageState extends State<NavBarPage> {
   Widget _buildNavigationRail(BuildContext context, int currentIndex) {
     return EkbNavigationRail(
       currentIndex: currentIndex,
-      homeLabel: FFLocalizations.of(context).getText('528yx56i' /* Гланая */),
+      homeLabel: FFLocalizations.of(context).getText('528yx56i' /* Главная */),
       searchLabel: FFLocalizations.of(context).getText('6pwnu7xf' /* Найти */),
       createLabel: FFLocalizations.of(context).getText('c5j5d6pi' /* Объявление */),
       listingsLabel: FFLocalizations.of(context).getText('favnavlbl' /* Нравится */),
-      profileLabel: FFLocalizations.of(context).getText('wg3pzmio' /* профиль */),
+      profileLabel: FFLocalizations.of(context).getText('wg3pzmio' /* Профиль */),
       onHomeTap: () => _switchTab(0),
       onSearchTap: () => _switchTab(1),
       onCreateTap: () => _openCreateListingFlow(context),

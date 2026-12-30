@@ -41,6 +41,7 @@ dependencies:
   file_picker: 10.1.9
   firebase_core: 3.14.0
   firebase_messaging: 15.2.7
+  firebase_crashlytics: 4.3.7
   floating_bottom_navigation_bar: 1.5.2
   flutter_animate: 4.5.0
   flutter_cache_manager: 3.4.1
@@ -102,6 +103,7 @@ dependencies:
   url_launcher_platform_interface: 2.3.2
   url_launcher_web: 2.4.1
   url_launcher_windows: 3.1.4
+  video_compress: 3.1.4
   video_player: 2.10.0
   video_player_android: 2.8.7
   video_player_avfoundation: 2.7.1

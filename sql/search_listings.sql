@@ -38,6 +38,9 @@ stable
 as $$
   select l.*
   from public.listings l
+  left join public.listing_pins p
+    on p.listing_id = l.id
+   and (p.pinned_until is null or p.pinned_until > now())
   where
     (
       search_text = '' or
@@ -60,10 +63,24 @@ as $$
       )
     )
   order by
+    -- 4 слоя (supabase/listing_feed_layers.sql), кроме сортировки по цене
+    case when sort_option in ('relevance', 'newest') then
+      public.listing_feed_layer(
+        l.origin,
+        l.created_at,
+        p.position,
+        p.pinned_until,
+        (select app_fresh_days from public.app_config where id = 'default')
+      )
+    end asc nulls last,
+    case when sort_option in ('relevance', 'newest') then p.position end
+      asc nulls last,
     -- дешевле
     case when sort_option = 'price_asc'  then l.price end asc  nulls last,
     -- дороже
     case when sort_option = 'price_desc' then l.price end desc nulls last,
+    -- новые: по дате публикации, без учёта поднятия
+    case when sort_option = 'newest'     then l.created_at end desc nulls last,
     -- по релевантности (только при непустом запросе)
     case
       when sort_option = 'relevance' and search_text <> ''
@@ -72,8 +89,10 @@ as $$
              similarity(coalesce(l.category_name, ''), search_text)
            )
     end desc nulls last,
-    -- финальный тай-брейк: новые сверху
-    l.created_at desc
+    -- финальный тай-брейк: новые и поднятые сверху
+    l.sort_at desc,
+    -- стабильный порядок между страницами (limit/offset)
+    l.id
   limit  limit_count
   offset offset_count;
 $$;

@@ -16,6 +16,10 @@ BEGIN
     RAISE EXCEPTION 'Not authenticated';
   END IF;
 
+  -- Product analytics rows linked to this account (anonymous device rows stay).
+  IF to_regclass('public.analytics_events') IS NOT NULL THEN
+    DELETE FROM public.analytics_events WHERE user_id = uid;
+  END IF;
   -- listing_reports.reporter_id is text
   DELETE FROM public.listing_reports WHERE reporter_id = uid::text;
   -- user_blocks columns are text

@@ -54,16 +54,20 @@ Aligned with in-app privacy copy and [app_store_submission_guide.md](app_store_s
 | Photos | Yes | Listing images (camera / gallery) | Yes | No |
 | User-generated content | Yes | Listings, reports | Yes | No |
 | Device / push IDs (FCM token) | Yes | Push delivery | May be linked | No |
+| App activity / product analytics events | Yes | Analytics + app functionality (our Supabase only) | May be linked when signed in | No |
+| App-generated analytics device id (UUID, not AAID) | Yes | Analytics | May be linked when signed in | No |
+| Crash logs / diagnostics (Firebase Crashlytics) | Yes | App functionality (fixing crashes) | No | No |
 | Approximate location from GPS | **No** | — | — | — |
 | Advertising ID | **No** (declare “No” / not used for ads) | — | — | — |
 
 ### Security practices
 - Data encrypted in transit: **Yes** (HTTPS / Supabase / FCM).
-- Users can request deletion: **Yes** — Profile → account deletion (`delete_own_account`), also support within 30 days (see in-app privacy text).
+- Users can request deletion: **Yes** — Profile → account deletion (`delete_own_account` also removes linked `analytics_events`), also support within 30 days (see in-app privacy text).
 
 ### Third parties
-- **Supabase** — auth, listings, profile storage.
-- **Firebase Cloud Messaging** — push token / delivery only.
+- **Supabase** — auth, listings, profile storage, product analytics event storage.
+- **Firebase Cloud Messaging** — push token / delivery only (not Firebase Analytics).
+- **Firebase Crashlytics** — crash logs, device model, OS/app version, installation id; no account id attached.
 
 ## 4. Play Console — App content checklist
 
@@ -88,7 +92,7 @@ From `AndroidManifest.xml`:
 - `READ_EXTERNAL_STORAGE` (maxSdk 32)
 - `READ_MEDIA_IMAGES`
 
-Justify in Console: camera/photos for listing media; notifications for new listings / category alerts.
+Justify in Console: camera/photos/videos for listing media; notifications for new listings / category alerts.
 
 ## 6. Pre-upload code checklist
 

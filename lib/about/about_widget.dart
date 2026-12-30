@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
+import '/services/analytics_service.dart';
 import '/services/app_stats_service.dart';
 import '/services/share_links.dart';
 import '/theme/ekb_breakpoints.dart';
@@ -50,6 +51,7 @@ class _AboutWidgetState extends State<AboutWidget> {
   }
 
   Future<void> _inviteFriend(BuildContext buttonContext) async {
+    AnalyticsService.track('share_tap', {'source': 'about'});
     HapticFeedback.lightImpact();
     final box = buttonContext.findRenderObject() as RenderBox?;
     final origin =

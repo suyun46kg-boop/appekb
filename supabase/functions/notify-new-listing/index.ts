@@ -20,7 +20,9 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { listing_id: listingId } = await req.json();
+    // reason 'boost' comes from private.boost_listing (supabase/listing_boost.sql).
+    const { listing_id: listingId, reason } = await req.json();
+    const isBoost = reason === 'boost';
     if (!listingId) {
       return jsonResponse({ error: 'listing_id is required' }, 400);
     }
@@ -72,14 +74,34 @@ Deno.serve(async (req) => {
       throw tokensError;
     }
 
-    const tokens = (rows ?? []).map((row) => row.fcm_token as string);
+    // Temporary 3-day interests (search / engagement), same author skip.
+    let interestQuery = supabase
+      .from('category_interests')
+      .select('fcm_token')
+      .in('category_id', categoryIds)
+      .gt('expires_at', new Date().toISOString());
+    if (listing.user_id) {
+      interestQuery = interestQuery.or(
+        `user_id.is.null,user_id.neq.${listing.user_id}`,
+      );
+    }
+    const { data: interestRows } = await interestQuery;
+
+    const tokens = [
+      ...new Set([
+        ...(rows ?? []).map((row) => row.fcm_token as string),
+        ...(interestRows ?? []).map((row) => row.fcm_token as string),
+      ]),
+    ];
     const details = [
       listing.price != null ? `${listing.price}` : null,
       listing.city,
     ].filter(Boolean).join(' · ');
 
     const result = await sendToTokens(supabase, tokens, {
-      title: rootName ? `Новое в «${rootName}»` : 'Новое объявление',
+      title: isBoost
+        ? (rootName ? `Популярное в «${rootName}»` : 'Популярное объявление')
+        : (rootName ? `Новое в «${rootName}»` : 'Новое объявление'),
       body: details ? `${listing.title} — ${details}` : `${listing.title}`,
       type: 'listing',
       route: `/pagpage?idproductpage=${listing.id}`,

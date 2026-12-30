@@ -5,6 +5,7 @@ import '/auth/auth_manager.dart';
 import '/backend/supabase/supabase.dart';
 import '/dbdd/dbdd_widget.dart';
 import '/flutter_flow/flutter_flow_util.dart';
+import '/services/analytics_service.dart';
 import '/services/moderation_service.dart';
 import 'email_auth.dart';
 
@@ -148,6 +149,7 @@ class SupabaseAuthManager extends AuthManager with EmailSignInManager {
   ) =>
       _signInOrCreateAccount(
         context,
+        'login',
         () => emailSignInFunc(email, password),
       );
 
@@ -159,6 +161,7 @@ class SupabaseAuthManager extends AuthManager with EmailSignInManager {
   ) =>
       _signInOrCreateAccount(
         context,
+        'register',
         () => emailCreateAccountFunc(email, password),
       );
 
@@ -166,11 +169,13 @@ class SupabaseAuthManager extends AuthManager with EmailSignInManager {
   /// Returns the User object if sign in was successful.
   Future<BaseAuthUser?> _signInOrCreateAccount(
     BuildContext context,
+    String method,
     Future<User?> Function() signInFunc,
   ) async {
     try {
       final user = await signInFunc();
       if (user == null) {
+        _trackAuthError(method, 'no_session');
         _showAuthError(context, 'autherrgen');
         return null;
       }
@@ -182,16 +187,34 @@ class SupabaseAuthManager extends AuthManager with EmailSignInManager {
       // doesn't assign the currentUser in time.
       currentUser = authUser;
       AppStateNotifier.instance.update(authUser);
+      AnalyticsService.track('auth_success', {'method': method});
       return authUser;
     } on AuthException catch (e) {
-      _showAuthError(context, _authErrorKey(e));
+      final key = _authErrorKey(e);
+      _trackAuthError(method, _authErrorReasons[key] ?? 'other');
+      _showAuthError(context, key);
       return null;
     } catch (e) {
       debugPrint('Auth request failed: $e');
+      _trackAuthError(method, 'network');
       _showAuthError(context, 'autherrnet');
       return null;
     }
   }
+
+  static const _authErrorReasons = <String, String>{
+    'autherrcred': 'wrong_credentials',
+    'autherrtaken': 'already_registered',
+    'autherrrate': 'rate_limit',
+    'authpwd8': 'weak_password',
+    'autherrnet': 'network',
+  };
+
+  void _trackAuthError(String method, String reason) =>
+      AnalyticsService.track('auth_error', {
+        'method': method,
+        'reason': reason,
+      });
 
   /// Ключ перевода для ошибки Supabase Auth, чтобы пользователь не видел
   /// английский текст сервера.

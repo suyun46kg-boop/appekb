@@ -49,7 +49,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Camera access is required to take a photo for a listing.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Photo library access is required to select a photo for a listing.</string>
+	<string>Photo library access is required to select a photo or video for a listing.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

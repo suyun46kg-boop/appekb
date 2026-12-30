@@ -30,6 +30,9 @@ class FavoritesService {
     await prefs.setStringList(_prefsKey, ids.toList());
   }
 
+  /// Ответ без ожидания, если набор уже в памяти; иначе null.
+  static bool? isFavoriteNow(String id) => _cache?.contains(id);
+
   static Future<bool> isFavorite(String id) async {
     final ids = await _load();
     return ids.contains(id);

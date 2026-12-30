@@ -27,10 +27,6 @@ class CreateListingPageCopyModel
   FocusNode? cityfildFocusNode;
   TextEditingController? cityfildTextController;
   String? Function(BuildContext, String?)? cityfildTextControllerValidator;
-  bool isDataUploading_uploadData89k = false;
-  FFUploadedFile uploadedLocalFile_uploadData89k =
-      FFUploadedFile(bytes: Uint8List.fromList([]), originalFilename: '');
-  String uploadedFileUrl_uploadData89k = '';
 
   @override
   void initState(BuildContext context) {}

@@ -29,13 +29,27 @@ abstract final class FeedCache {
   }
 
   static Future<void> save(List<dynamic> items) async {
-    if (items.isEmpty) return;
+    if (items.isEmpty) {
+      await clear();
+      return;
+    }
     _items = items;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_key, jsonEncode(items));
     } catch (e) {
       debugPrint('feed cache save failed: $e');
+    }
+  }
+
+  /// Сервер вернул пустую первую страницу — старые карточки больше не держим.
+  static Future<void> clear() async {
+    _items = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_key);
+    } catch (e) {
+      debugPrint('feed cache clear failed: $e');
     }
   }
 }

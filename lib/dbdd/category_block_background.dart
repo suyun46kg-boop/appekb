@@ -48,11 +48,21 @@ class _CategoryBlockBackgroundState extends State<CategoryBlockBackground>
     super.initState();
     _bokeh = List.generate(widget.bokehCount, (_) => _Bokeh.random(_random));
 
+    // Частицы играют несколько секунд после открытия и замирают: бесконечная
+    // анимация шапки на 60 fps отнимала кадры у прокрутки на слабых телефонах.
     _particleController = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 1),
-    )..addListener(_tickParticles);
+      duration: const Duration(seconds: 6),
+    )
+      ..addListener(_tickParticles)
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(_streaks.clear);
+        }
+      });
   }
+
+  bool _played = false;
 
   @override
   void didChangeDependencies() {
@@ -60,8 +70,9 @@ class _CategoryBlockBackgroundState extends State<CategoryBlockBackground>
     final disableMotion = MediaQuery.disableAnimationsOf(context);
     if (disableMotion) {
       _particleController.stop();
-    } else if (!_particleController.isAnimating) {
-      _particleController.repeat();
+    } else if (!_played) {
+      _played = true;
+      _particleController.forward();
     }
   }
 
@@ -69,7 +80,7 @@ class _CategoryBlockBackgroundState extends State<CategoryBlockBackground>
     const dt = 1 / 60.0;
     _time += dt;
     _nextStreakAt -= dt;
-    if (_nextStreakAt <= 0) {
+    if (_nextStreakAt <= 0 && _particleController.value < 0.75) {
       _spawnStreaks();
       _nextStreakAt = 1 + _random.nextDouble() * 2;
     }
@@ -227,8 +238,9 @@ class _CategoryParticlePainter extends CustomPainter {
     required this.bokeh,
     required this.streaks,
     required this.random,
-  });
+  }) : streakCount = streaks.length;
 
+  final int streakCount;
   final double time;
   final List<_Bokeh> bokeh;
   final List<_Streak> streaks;
@@ -287,7 +299,8 @@ class _CategoryParticlePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _CategoryParticlePainter oldDelegate) => true;
+  bool shouldRepaint(covariant _CategoryParticlePainter oldDelegate) =>
+      oldDelegate.time != time || oldDelegate.streakCount != streakCount;
 }
 
 /// Animated blue app bar shell shared across screens.

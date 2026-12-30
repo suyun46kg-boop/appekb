@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ky">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EKBKG — керектүүнүн баары бир тиркемеде</title>
+  <meta name="description" content="Керектүүнүн баары — бир тиркемеде">
+  <meta property="og:title" content="EKBKG — керектүүнүн баары бир тиркемеде">
+  <meta property="og:description" content="Керектүүнүн баары — бир тиркемеде">
+  <meta property="og:url" content="https://ekbkyrgyz.site/app">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ky_KG">
+  <style>
+    html,body{margin:0;padding:0;height:100%}
+    body{
+      min-height:100dvh;background:#FFFFFF;color:#1A1A1A;
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+      display:flex;align-items:center;justify-content:center;text-align:center;
+      -webkit-font-smoothing:antialiased;
+    }
+    main{width:100%;max-width:420px;padding:48px 24px;transform:translateY(-50px)}
+    .logo{
+      width:88px;height:88px;display:block;margin:0 auto 28px;
+      border-radius:22.37%;overflow:hidden;
+    }
+    .logo img{width:100%;height:100%;display:block}
+    h1{margin:0 0 10px;font-size:28px;line-height:1.15;font-weight:700;color:#1A1A1A;letter-spacing:.02em}
+    .sub{margin:0 0 36px;font-size:16px;line-height:1.4;font-weight:400;color:#444444}
+    .badges{display:flex;flex-direction:column;align-items:center;gap:12px}
+    .badges a{display:block;line-height:0;width:180px}
+    .badges img{width:180px;height:54px;display:block}
+  </style>
+</head>
+<body>
+  <main>
+    <div class="logo">
+      <img src="icon.png" width="88" height="88" alt="EKBKG" decoding="async">
+    </div>
+    <h1>EKBKG</h1>
+    <p class="sub">Керектүүнүн баары — бир тиркемеде</p>
+    <div class="badges">
+      <a id="ios" href="https://apps.apple.com/app/id6790087427" aria-label="Загрузите в App Store">
+        <img src="badge-appstore.png" width="180" height="54" alt="Загрузите в App Store">
+      </a>
+      <a id="play" href="https://play.google.com/store/apps/details?id=mycompany.ekbkyrgyzdar" aria-label="Доступно в Google Play">
+        <img src="badge-play.png" width="180" height="54" alt="Доступно в Google Play">
+      </a>
+    </div>
+  </main>
+  <script>
+  (function () {
+    var APP_STORE = 'https://apps.apple.com/app/id6790087427';
+    var PLAY_BASE = 'https://play.google.com/store/apps/details?id=mycompany.ekbkyrgyzdar';
+    var REST = 'https://ekbkyrgyz.site/rest/v1/smartlink_clicks';
+    var ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg0NjMzOTU2LCJleHAiOjE5NDIzMTM5NTZ9.rYqfuiB6GTNYCv1aQjPlkMQIg5XD8K-coQ3VShOsS-I';
+
+    function param(name) {
+      var q = location.search.replace(/^\?/, '').split('&');
+      for (var i = 0; i < q.length; i++) {
+        if (!q[i]) continue;
+        var p = q[i].split('=');
+        if (decodeURIComponent(p[0]) === name) {
+          try { return decodeURIComponent((p[1] || '').replace(/\+/g, ' ')); }
+          catch (e) { return p[1] || ''; }
+        }
+      }
+      return '';
+    }
+
+    function source() {
+      var s = (param('s') || 'direct').trim();
+      s = s.replace(/[<>"'`\\\s]+/g, '');
+      if (!s) s = 'direct';
+      if (s.length > 64) s = s.slice(0, 64);
+      return s;
+    }
+
+    function platform() {
+      var ua = navigator.userAgent || '';
+      var iPadOs = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+      if (/iPhone|iPad|iPod/i.test(ua) || iPadOs) return 'ios';
+      if (/Android/i.test(ua)) return 'android';
+      return 'desktop';
+    }
+
+    function playUrl(src) {
+      return PLAY_BASE + '&referrer=' + encodeURIComponent('utm_source=' + src + '&utm_medium=smartlink');
+    }
+
+    var src = source();
+    var p = platform();
+    var ua = navigator.userAgent || '';
+    var play = playUrl(src);
+    var iosEl = document.getElementById('ios');
+    var playEl = document.getElementById('play');
+    if (iosEl) iosEl.href = APP_STORE;
+    if (playEl) playEl.href = play;
+
+    function go() {
+      if (p === 'ios') location.replace(APP_STORE);
+      else if (p === 'android') location.replace(play);
+    }
+
+    var finished = false;
+    function done() {
+      if (finished) return;
+      finished = true;
+      go();
+    }
+    setTimeout(done, 300);
+
+    try {
+      fetch(REST, {
+        method: 'POST',
+        headers: {
+          'apikey': ANON,
+          'Authorization': 'Bearer ' + ANON,
+          'Content-Type': 'application/json',
+          'Prefer': 'return=minimal'
+        },
+        body: JSON.stringify({
+          source: src,
+          platform: p,
+          user_agent: ua.slice(0, 512)
+        }),
+        keepalive: true
+      }).then(done, done);
+    } catch (e) {
+      done();
+    }
+  })();
+  </script>
+</body>
+</html>

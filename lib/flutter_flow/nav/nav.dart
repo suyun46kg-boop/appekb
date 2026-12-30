@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 
-import '/auth/base_auth_user_provider.dart';
+import '/auth/supabase_auth/auth_util.dart';
 
 import '/main.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -13,6 +13,7 @@ import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/components/app_update_widgets.dart';
 import '/services/app_update_service.dart';
+import '/sabr_ai/sabr_engine.dart' show kSabrAiEnabled;
 
 export 'package:go_router/go_router.dart';
 export 'serialization_util.dart';
@@ -124,6 +125,12 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
                     page: Searchpage22Widget(),
                   )),
         FFRoute(
+            name: SabrAiWidget.routeName,
+            path: SabrAiWidget.routePath,
+            builder: (context, params) => kSabrAiEnabled
+                ? const SabrAiWidget()
+                : const NavBarPage()),
+        FFRoute(
             name: CreateListingPageCopyWidget.routeName,
             path: CreateListingPageCopyWidget.routePath,
             builder: (context, params) => NavBarPage(
@@ -155,6 +162,7 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
             title: params.getParam('title', ParamType.String),
             price: params.getParam('price', ParamType.String),
             category: params.getParam('category', ParamType.String),
+            categoryId: params.getParam('categoryId', ParamType.int),
           ),
         ),
         FFRoute(
@@ -179,6 +187,7 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
                       'previewPrice',
                       ParamType.String,
                     ),
+                    source: params.getParam('src', ParamType.String),
                   ),
                 )),
         // Ссылка «Поделиться»: ekbkyrgyz.site/l/<id> (и схема приложения
@@ -190,6 +199,7 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
                   initialPage: '',
                   page: PagpageWidget(
                     idproductpage: params.getParam('id', ParamType.String),
+                    source: 'link',
                   ),
                 )),
         FFRoute(
@@ -228,17 +238,24 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
         FFRoute(
             name: MylistingWidget.routeName,
             path: MylistingWidget.routePath,
-            builder: (context, params) => params.isEmpty
-                ? const NavBarPage(initialPage: 'mylisting')
-                : NavBarPage(
-                    initialPage: 'mylisting',
-                    page: MylistingWidget(
-                      mylisid: params.getParam(
+            builder: (context, params) {
+              if (currentUserUid.isEmpty) {
+                return const NavBarPage(
+                  initialPage: '',
+                  page: RegistrasiaWidget(),
+                );
+              }
+              return NavBarPage(
+                initialPage: '',
+                page: MylistingWidget(
+                  mylisid: params.getParam(
                         'mylisid',
                         ParamType.String,
-                      ),
-                    ),
-                  )),
+                      ) ??
+                      currentUserUid,
+                ),
+              );
+            }),
         FFRoute(
             name: FavoritesWidget.routeName,
             path: FavoritesWidget.routePath,

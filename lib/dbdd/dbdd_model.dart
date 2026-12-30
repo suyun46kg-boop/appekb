@@ -173,7 +173,16 @@ class DbddModel extends FlutterFlowModel<DbddWidget> {
       if (generation != _feedGeneration) return;
       final fresh = _itemsOf(response);
       final controller = gridViewPagingController2;
-      if (controller == null || fresh.isEmpty) return;
+      if (controller == null) return;
+      if (fresh.isEmpty) {
+        unawaited(FeedCache.clear());
+        _seededIds = const {};
+        controller.value = const PagingState<ApiPagingParams, dynamic>(
+          itemList: [],
+          nextPageKey: null,
+        );
+        return;
+      }
       unawaited(FeedCache.save(fresh));
 
       final current = controller.itemList ?? const [];

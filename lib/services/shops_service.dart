@@ -15,7 +15,7 @@ import '/backend/supabase/supabase.dart';
 /// Если магазинов в базе нет или они не загрузились, на главной остаются
 /// баннеры, как раньше.
 const bool kShopsEnabled =
-    bool.fromEnvironment('EKB_SHOPS', defaultValue: false);
+    bool.fromEnvironment('EKB_SHOPS', defaultValue: true);
 
 /// Магазин (доставка) или услуга (запись).
 class EkbShop {

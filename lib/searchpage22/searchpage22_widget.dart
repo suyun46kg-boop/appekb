@@ -9,8 +9,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:infinite_scroll_pagination/infinite_scroll_pagination.dart';
-import 'package:provider/provider.dart';
 import '/components/ekb_listing_card.dart';
+import '/services/analytics_service.dart';
+import '/services/category_interests.dart';
+import '/services/listing_pins.dart';
 import '/services/moderation_service.dart';
 import '/theme/ekb_breakpoints.dart';
 import 'searchpage22_model.dart';
@@ -309,34 +311,108 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
     }
   }
 
-  Future<List<ListingsRow>> _fetchListingsPage(int offset) async {
+  /// Строки, уже скачанные по каждому слову текущего поиска. Следующая
+  /// страница докачивает только недостающее, а не всё с нуля.
+  final Map<String, List<ListingsRow>> _termRows = {};
+  /// Уже отданные в сетку id: повторная сортировка слитого списка
+  /// больше не показывает ту же карточку на следующей странице.
+  final Set<String> _emittedSearchIds = {};
+  Map<String, int> _pinPositions = const {};
+
+  /// При сортировке по цене «Топ» не поднимается — и значок не нужен.
+  bool _shownPinned(ListingsRow row) =>
+      (_model.sort == SearchSort.newest ||
+          _model.sort == SearchSort.relevance) &&
+      _pinPositions.containsKey(row.id);
+  final Set<String> _termExhausted = {};
+  int _termRowsGeneration = -1;
+
+  Future<List<ListingsRow>> _fetchTermSlice(String term, int from, int count) async {
     final city = _model.filterCity;
+    final data = await SupaFlow.client.rpc(
+      'search_listings',
+      params: {
+        'search_text': term,
+        'min_price': _model.priceMin,
+        'max_price': _model.priceMax,
+        'city_filter': (city != null && city.isNotEmpty) ? city : null,
+        'category_filter': _model.filterCategoryId,
+        'sort_option': _model.sort.rpcValue,
+        'limit_count': count,
+        'offset_count': from,
+      },
+    ) as List;
+    return [
+      for (final item in data)
+        ListingsTable().createRow(item as Map<String, dynamic>),
+    ];
+  }
+
+  /// [results] — сколько нашлось на первой странице; null — поиск упал.
+  void _trackSearch(int? results) {
+    final q = _model.activeQuery.trim();
+    if (q.isEmpty) return;
+    AnalyticsService.track('search', {
+      'source': 'search',
+      'query_len': q.length,
+      if (_model.filterCategoryId != null)
+        'category_id': _model.filterCategoryId,
+      if ((_model.filterCity ?? '').isNotEmpty) 'has_city': true,
+      if (_model.priceMin != null || _model.priceMax != null) 'has_price': true,
+      'sort': _model.sort.rpcValue,
+      if (results != null) 'results': results else 'failed': true,
+    });
+  }
+
+  Future<List<ListingsRow>> _fetchListingsPage(int offset) async {
+    final generation = _searchGeneration;
+    final newSearch = _termRowsGeneration != generation;
+    if (newSearch) {
+      _termRowsGeneration = generation;
+      _termRows.clear();
+      _termExhausted.clear();
+      _emittedSearchIds.clear();
+      // Поиск с фильтром категории → 3 дня пушей о новом в этой категории.
+      if (_model.filterCategoryId != null) {
+        CategoryInterests.recordStrong(_model.filterCategoryId);
+      }
+    }
     final terms =
         _activeSearchTerms.isEmpty ? [_model.activeQuery] : _activeSearchTerms;
     final fetchCount = offset + _pageSize;
-    final uniqueRows = <String, ListingsRow>{};
 
+    try {
+      await Future.wait([
+        if (newSearch)
+          () async {
+            final positions = await fetchPinPositions();
+            if (generation == _termRowsGeneration) _pinPositions = positions;
+          }(),
+        for (final term in terms)
+          if (!_termExhausted.contains(term) &&
+              (_termRows[term]?.length ?? 0) < fetchCount)
+            () async {
+              final have = _termRows[term]?.length ?? 0;
+              final need = fetchCount - have;
+              final slice = await _fetchTermSlice(term, have, need);
+              if (generation != _termRowsGeneration) return;
+              (_termRows[term] ??= []).addAll(slice);
+              if (slice.length < need) _termExhausted.add(term);
+            }(),
+      ]);
+    } catch (_) {
+      if (newSearch && generation == _searchGeneration) _trackSearch(null);
+      rethrow;
+    }
+
+    final uniqueRows = <String, ListingsRow>{};
     for (final term in terms) {
-      final data = await SupaFlow.client.rpc(
-        'search_listings',
-        params: {
-          'search_text': term,
-          'min_price': _model.priceMin,
-          'max_price': _model.priceMax,
-          'city_filter': (city != null && city.isNotEmpty) ? city : null,
-          'category_filter': _model.filterCategoryId,
-          'sort_option': _model.sort.rpcValue,
-          'limit_count': fetchCount,
-          'offset_count': 0,
-        },
-      ) as List;
-      for (final item in data) {
-        final row = ListingsTable().createRow(item as Map<String, dynamic>);
+      for (final row in _termRows[term] ?? const <ListingsRow>[]) {
         uniqueRows.putIfAbsent(row.id ?? '${row.hashCode}', () => row);
       }
     }
 
-    final mergedRows = uniqueRows.values.toList();
+    var mergedRows = uniqueRows.values.toList();
     switch (_model.sort) {
       case SearchSort.newest:
         mergedRows.sort(
@@ -359,13 +435,27 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
       case SearchSort.relevance:
         break;
     }
+    // Как в search_listings: «Топ» первым, кроме сортировки по цене.
+    if (_model.sort == SearchSort.newest ||
+        _model.sort == SearchSort.relevance) {
+      mergedRows = feedSorted(mergedRows, _pinPositions);
+    }
 
-    final end = offset + _pageSize < mergedRows.length
-        ? offset + _pageSize
-        : mergedRows.length;
-    final rows = offset >= mergedRows.length
-        ? <ListingsRow>[]
-        : mergedRows.sublist(offset, end);
+    // Не режем слитый список по offset: после догрузки порядок может
+    // измениться, и sublist либо повторит уже показанное, либо пропустит.
+    final unseen = [
+      for (final row in mergedRows)
+        if (!_emittedSearchIds.contains(row.id ?? '${row.hashCode}')) row,
+    ];
+    final rows = unseen.length <= _pageSize
+        ? unseen
+        : unseen.sublist(0, _pageSize);
+    for (final row in rows) {
+      _emittedSearchIds.add(row.id ?? '${row.hashCode}');
+    }
+    if (newSearch && generation == _searchGeneration) {
+      _trackSearch(rows.length);
+    }
     return rows;
   }
 
@@ -407,7 +497,6 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
 
   @override
   Widget build(BuildContext context) {
-    context.watch<FFAppState>();
     final theme = FlutterFlowTheme.of(context);
 
     return GestureDetector(
@@ -695,7 +784,11 @@ class _Searchpage22WidgetState extends State<Searchpage22Widget> {
               showNewPageProgressIndicatorAsGridChild: false,
               builderDelegate: PagedChildBuilderDelegate<ListingsRow>(
                 itemBuilder: (context, item, index) =>
-                    EkbListingCard.fromListingsRow(item),
+                    EkbListingCard.fromListingsRow(
+                  item,
+                  source: 'search',
+                  pinned: _shownPinned(item),
+                ),
                 firstPageProgressIndicatorBuilder: (_) => const _SkeletonGrid(),
                 newPageProgressIndicatorBuilder: (_) => const Padding(
                   padding:

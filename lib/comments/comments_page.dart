@@ -18,6 +18,19 @@ String commentDate(BuildContext context, DateTime? d) {
       locale: FFLocalizations.of(context).languageCode);
 }
 
+String commentAuthorName(BuildContext context, ListingComment c) =>
+    c.userName.isEmpty ? _t(context, 'Пользователь', 'Колдонуучу') : c.userName;
+
+/// Имя того, кому отвечает [c]; '' — исходный комментарий удалён или не
+/// загружен; null — это не ответ.
+String? replyNameFor(
+    BuildContext context, ListingComment c, Map<String, ListingComment> byId) {
+  final id = c.replyToId;
+  if (id == null) return null;
+  final parent = byId[id];
+  return parent == null ? '' : commentAuthorName(context, parent);
+}
+
 /// Один комментарий: имя, дата, текст и меню «⋯» (удалить / пожаловаться /
 /// заблокировать).
 class CommentTile extends StatelessWidget {
@@ -27,9 +40,17 @@ class CommentTile extends StatelessWidget {
     required this.sellerId,
     this.onChanged,
     this.maxLines,
+    this.onReply,
+    this.replyToName,
   });
 
   final ListingComment comment;
+
+  /// «Ответить» под текстом; null — кнопки нет.
+  final VoidCallback? onReply;
+
+  /// Имя того, кому этот комментарий отвечает.
+  final String? replyToName;
 
   /// Автор объявления: может удалять комментарии под своим объявлением.
   final String sellerId;
@@ -41,9 +62,7 @@ class CommentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = comment.userName.isEmpty
-        ? _t(context, 'Пользователь', 'Колдонуучу')
-        : comment.userName;
+    final name = commentAuthorName(context, comment);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
@@ -98,6 +117,27 @@ class CommentTile extends StatelessWidget {
                             fontSize: 12, color: const Color(0xFF6D7180))),
                   ],
                 ),
+                if (replyToName != null) ...[
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      const Icon(Icons.subdirectory_arrow_right_rounded,
+                          size: 14, color: Color(0xFF6D7180)),
+                      const SizedBox(width: 2),
+                      Flexible(
+                        child: Text(
+                          replyToName!.isEmpty
+                              ? _t(context, 'ответ', 'жооп')
+                              : '${_t(context, 'ответ', 'жооп')} $replyToName',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: EkbTypography.inter(
+                              fontSize: 12, color: const Color(0xFF6D7180)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 2),
                 Text(comment.text,
                     maxLines: maxLines,
@@ -106,14 +146,27 @@ class CommentTile extends StatelessWidget {
                         fontSize: 14,
                         height: 1.4,
                         color: EkbTypography.textPrimary)),
+                if (onReply != null && !_isMine)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onReply,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 2),
+                      child: Text(_t(context, 'Ответить', 'Жооп берүү'),
+                          style: EkbTypography.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: EkbTypography.brandBlue)),
+                    ),
+                  ),
               ],
             ),
           ),
           IconButton(
             tooltip: _t(context, 'Действия', 'Аракеттер'),
             visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.more_horiz_rounded,
-                color: Color(0xFF9AA0AD)),
+            icon:
+                const Icon(Icons.more_horiz_rounded, color: Color(0xFF9AA0AD)),
             onPressed: () => _menu(context),
           ),
         ],
@@ -122,7 +175,8 @@ class CommentTile extends StatelessWidget {
   }
 
   Future<void> _menu(BuildContext context) async {
-    final canDelete = _isMine || (sellerId.isNotEmpty && sellerId == currentUserUid);
+    final canDelete =
+        _isMine || (sellerId.isNotEmpty && sellerId == currentUserUid);
     final action = await showModalBottomSheet<String>(
       context: context,
       useSafeArea: true,
@@ -144,8 +198,8 @@ class CommentTile extends StatelessWidget {
               ),
               ListTile(
                 leading: const Icon(Icons.block_rounded),
-                title: Text(_t(context, 'Заблокировать автора',
-                    'Авторду бөгөттөө')),
+                title: Text(
+                    _t(context, 'Заблокировать автора', 'Авторду бөгөттөө')),
                 onTap: () => Navigator.pop(sheet, 'block'),
               ),
             ],
@@ -154,7 +208,7 @@ class CommentTile extends StatelessWidget {
       ),
     );
     if (action == null || !context.mounted) return;
-    if (action != 'delete' && currentUserUid.isEmpty) {
+    if (currentUserUid.isEmpty) {
       context.pushNamed(RegistrasiaWidget.routeName);
       return;
     }
@@ -198,11 +252,15 @@ class CommentsPage extends StatefulWidget {
     required this.listingId,
     required this.sellerId,
     this.autofocus = false,
+    this.replyTo,
   });
 
   final String listingId;
   final String sellerId;
   final bool autofocus;
+
+  /// Открыть сразу с ответом на этот комментарий.
+  final ListingComment? replyTo;
 
   @override
   State<CommentsPage> createState() => _CommentsPageState();
@@ -211,11 +269,14 @@ class CommentsPage extends StatefulWidget {
 class _CommentsPageState extends State<CommentsPage> {
   late Future<List<ListingComment>> _future;
   final _input = TextEditingController();
+  final _focus = FocusNode();
   bool _sending = false;
+  ListingComment? _replyTo;
 
   @override
   void initState() {
     super.initState();
+    _replyTo = widget.replyTo;
     _future = CommentsService.load(widget.listingId, limit: 200);
     ModerationService.revision.addListener(_reload);
   }
@@ -224,13 +285,24 @@ class _CommentsPageState extends State<CommentsPage> {
   void dispose() {
     ModerationService.revision.removeListener(_reload);
     _input.dispose();
+    _focus.dispose();
     super.dispose();
+  }
+
+  void _startReply(ListingComment comment) {
+    if (currentUserUid.isEmpty) {
+      context.pushNamed(RegistrasiaWidget.routeName);
+      return;
+    }
+    setState(() => _replyTo = comment);
+    _focus.requestFocus();
   }
 
   void _reload() {
     if (!mounted) return;
-    setState(() =>
-        _future = CommentsService.load(widget.listingId, limit: 200));
+    setState(() {
+      _future = CommentsService.load(widget.listingId, limit: 200);
+    });
   }
 
   Future<void> _send() async {
@@ -241,9 +313,11 @@ class _CommentsPageState extends State<CommentsPage> {
     if (validateComment(_input.text) != null || _sending) return;
     setState(() => _sending = true);
     try {
-      await CommentsService.add(widget.listingId, _input.text);
+      await CommentsService.add(widget.listingId, _input.text,
+          replyTo: _replyTo?.id);
       if (!mounted) return;
       _input.clear();
+      _replyTo = null;
       HapticFeedback.lightImpact();
       _reload();
     } catch (e) {
@@ -251,8 +325,20 @@ class _CommentsPageState extends State<CommentsPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           behavior: SnackBarBehavior.floating,
-          content: Text(_t(context, 'Не отправилось. Проверьте интернет',
-              'Жөнөтүлгөн жок. Интернетти текшериңиз')),
+          content: Text(switch (e) {
+            CommentRateLimitException() => _t(
+                context,
+                'Слишком часто. Подождите минуту',
+                'Өтө тез-тез. Бир мүнөт күтө туруңуз'),
+            CommentContactsException() => _t(
+                context,
+                'Без номеров, ссылок и @ников. Связаться с продавцом можно '
+                    'кнопками на странице объявления',
+                'Номер, шилтеме жана @ник жазууга болбойт. Сатуучу менен '
+                    'жарыянын бетиндеги баскычтар аркылуу байланышыңыз'),
+            _ => _t(context, 'Не отправилось. Проверьте интернет',
+                'Жөнөтүлгөн жок. Интернетти текшериңиз'),
+          }),
         ));
       }
     } finally {
@@ -286,8 +372,8 @@ class _CommentsPageState extends State<CommentsPage> {
                   return Center(
                     child: TextButton(
                       onPressed: _reload,
-                      child: Text(
-                          FFLocalizations.of(context).getText('srchret1')),
+                      child:
+                          Text(FFLocalizations.of(context).getText('srchret1')),
                     ),
                   );
                 }
@@ -295,6 +381,7 @@ class _CommentsPageState extends State<CommentsPage> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 final list = snapshot.data!;
+                final byId = {for (final c in list) c.id: c};
                 if (list.isEmpty) {
                   return Center(
                     child: Padding(
@@ -318,6 +405,8 @@ class _CommentsPageState extends State<CommentsPage> {
                     comment: list[i],
                     sellerId: widget.sellerId,
                     onChanged: _reload,
+                    onReply: () => _startReply(list[i]),
+                    replyToName: replyNameFor(context, list[i], byId),
                   ),
                 );
               },
@@ -343,47 +432,88 @@ class _CommentsPageState extends State<CommentsPage> {
                             'Комментарий жазуу үчүн кириңиз')),
                       ),
                     )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _input,
-                            autofocus: widget.autofocus,
-                            minLines: 1,
-                            maxLines: 4,
-                            maxLength: kCommentMaxLength,
-                            textCapitalization: TextCapitalization.sentences,
-                            onChanged: (_) => setState(() {}),
-                            decoration: InputDecoration(
-                              hintText: _t(context, 'Написать комментарий…',
-                                  'Комментарий жазуу…'),
-                              counterText: '',
-                              filled: true,
-                              fillColor: const Color(0xFFF5F6FA),
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 10),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(20),
-                                borderSide: BorderSide.none,
-                              ),
+                        if (_replyTo != null)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4, bottom: 4),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                    Icons.subdirectory_arrow_right_rounded,
+                                    size: 16,
+                                    color: EkbTypography.brandBlue),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(
+                                    '${_t(context, 'Ответ', 'Жооп')} '
+                                    '${commentAuthorName(context, _replyTo!)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: EkbTypography.inter(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: EkbTypography.brandBlue),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: _t(context, 'Отменить ответ',
+                                      'Жоопту жокко чыгаруу'),
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.close_rounded,
+                                      size: 18, color: Color(0xFF9AA0AD)),
+                                  onPressed: () =>
+                                      setState(() => _replyTo = null),
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                        IconButton(
-                          tooltip: _t(context, 'Отправить', 'Жөнөтүү'),
-                          onPressed:
-                              validateComment(_input.text) == null && !_sending
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _input,
+                                focusNode: _focus,
+                                autofocus: widget.autofocus,
+                                minLines: 1,
+                                maxLines: 4,
+                                maxLength: kCommentMaxLength,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                onChanged: (_) => setState(() {}),
+                                decoration: InputDecoration(
+                                  hintText: _t(context, 'Написать комментарий…',
+                                      'Комментарий жазуу…'),
+                                  counterText: '',
+                                  filled: true,
+                                  fillColor: const Color(0xFFF5F6FA),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 10),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: _t(context, 'Отправить', 'Жөнөтүү'),
+                              onPressed: validateComment(_input.text) == null &&
+                                      !_sending
                                   ? _send
                                   : null,
-                          icon: _sending
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2))
-                              : const Icon(Icons.send_rounded,
-                                  color: EkbTypography.brandBlue),
+                              icon: _sending
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2))
+                                  : const Icon(Icons.send_rounded,
+                                      color: EkbTypography.brandBlue),
+                            ),
+                          ],
                         ),
                       ],
                     ),

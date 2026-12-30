@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '/flutter_flow/flutter_flow_util.dart';
+import '/services/analytics_service.dart';
 import '/services/ekb_image_cache.dart';
 import '/services/shops_service.dart';
 import '/theme/ekb_typography.dart';
@@ -34,6 +35,7 @@ class _ShopPageState extends State<ShopPage> {
   @override
   void initState() {
     super.initState();
+    AnalyticsService.track('shop_view', {'shop_id': widget.shop.id});
     _productsFuture = widget.shop.isService
         ? Future.value(const <EkbShopProduct>[])
         : ShopsService.loadProducts(widget.shop.id);
@@ -63,6 +65,12 @@ class _ShopPageState extends State<ShopPage> {
     });
   }
 
+  void _trackContact(String channel) => AnalyticsService.track('contact_tap', {
+        'channel': channel,
+        'shop_id': widget.shop.id,
+        'source': 'shop',
+      });
+
   /// Открыть WhatsApp магазина с готовым текстом. Не открылся — копируем
   /// текст и говорим об этом.
   Future<bool> _openWhatsApp(String text) async {
@@ -70,6 +78,7 @@ class _ShopPageState extends State<ShopPage> {
         widget.shop.whatsapp.isNotEmpty ? widget.shop.whatsapp : widget.shop.phone);
     var opened = false;
     if (digits.isNotEmpty) {
+      _trackContact('whatsapp');
       try {
         opened = await launchUrl(
           Uri.parse('https://wa.me/$digits?text=${Uri.encodeComponent(text)}'),
@@ -97,6 +106,7 @@ class _ShopPageState extends State<ShopPage> {
         : widget.shop.whatsapp;
     final digits = whatsappDigits(phone);
     if (digits.isEmpty) return;
+    _trackContact('phone');
     try {
       await launchUrl(Uri(scheme: 'tel', path: '+$digits'));
     } catch (e) {
@@ -519,8 +529,10 @@ class _ShopPageState extends State<ShopPage> {
                               FFLocalizations.of(context).getText('srcherr1'),
                               textAlign: TextAlign.center),
                           TextButton(
-                            onPressed: () => setState(() => _productsFuture =
-                                ShopsService.loadProducts(shop.id)),
+                            onPressed: () => setState(() {
+                              _productsFuture =
+                                  ShopsService.loadProducts(shop.id);
+                            }),
                             child: Text(FFLocalizations.of(context)
                                 .getText('srchret1')),
                           ),

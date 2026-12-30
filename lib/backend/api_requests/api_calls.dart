@@ -14,7 +14,7 @@ class ApibirCall {
   }) async {
     return ApiManager.instance.makeApiCall(
       callName: 'apibir',
-      apiUrl: 'https://ekbkyrgyz.site/rest/v1/listings',
+      apiUrl: 'https://ekbkyrgyz.site/rest/v1/listings_feed',
       callType: ApiCallType.GET,
       headers: {
         'apikey':
@@ -26,10 +26,9 @@ class ApibirCall {
         'limit': glavniapiPageSize,
         'offset': offset,
         // user_id — чтобы скрывать объявления заблокированных продавцов.
-        'select':
-            "id,price,title,img,description,created_at,category_id,user_id",
+        'select': kFeedSelect,
         'category_id': categoryId,
-        'order': "created_at.desc",
+        'order': kFeedOrder,
       },
       returnBody: true,
       encodeBodyUtf8: false,
@@ -41,6 +40,15 @@ class ApibirCall {
   }
 }
 
+/// Лента (supabase/listing_feed_layers.sql): 1 ручной Топ → 2 «Поделиться»
+/// → 3 свежие из приложения (3 дня) → 4 парсинг и старые. Значок «Топ» —
+/// когда listing_pins не null.
+const String kFeedSelect =
+    'id,price,title,img,description,created_at,sort_at,category_id,user_id,'
+    'origin,feed_layer,pin_position,listing_pins';
+const String kFeedOrder =
+    'feed_layer.asc,pin_position.asc.nullslast,sort_at.desc';
+
 /// Listings per page in the home feed. 5 caused a network round-trip every
 /// couple of rows; 20 keeps scrolling smooth and is still a small payload.
 const int glavniapiPageSize = 20;
@@ -51,7 +59,7 @@ class GlavniapiCall {
   }) async {
     return ApiManager.instance.makeApiCall(
       callName: 'glavniapi',
-      apiUrl: 'https://ekbkyrgyz.site/rest/v1/listings',
+      apiUrl: 'https://ekbkyrgyz.site/rest/v1/listings_feed',
       callType: ApiCallType.GET,
       headers: {
         'apikey':
@@ -63,9 +71,8 @@ class GlavniapiCall {
         'limit': glavniapiPageSize,
         'offset': offsetl,
         // user_id — чтобы скрывать объявления заблокированных продавцов.
-        'select':
-            "id,price,title,img,description,created_at,category_id,user_id",
-        'order': "created_at.desc",
+        'select': kFeedSelect,
+        'order': kFeedOrder,
       },
       returnBody: true,
       encodeBodyUtf8: false,

@@ -8,15 +8,14 @@ library;
 
 const bool kListingLinksLive = false;
 
-/// Счётчик «Отправьте 5 людям — будет первым в ленте» показываем только
-/// когда сервер считает открытия ссылок (этап 3).
-const bool kBoostCounterLive = false;
-
 const String kAppDownloadLink = 'https://ekbkyrgyz.site/app';
 
+/// Пока страницы объявления нет — ссылка на скачивание с номером
+/// объявления: страница /app засчитывает открывшего её друга в
+/// «Отправьте 5 друзьям» (site/app/index.html), s — источник в статистике.
 String ekbListingShareLink(String listingId) => kListingLinksLive
     ? 'https://ekbkyrgyz.site/l/$listingId'
-    : kAppDownloadLink;
+    : '$kAppDownloadLink/?s=share&l=$listingId';
 
 /// Текст сообщения: заголовок, цена и ссылка (раньше ссылки не было).
 String ekbListingShareText({

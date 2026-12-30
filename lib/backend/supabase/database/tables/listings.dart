@@ -42,6 +42,10 @@ class ListingsRow extends SupabaseDataRow {
   /// базе — тогда пусто, см. lib/services/listing_photos.dart.
   List<String> get images => getListField<String>('images');
 
+  /// URL одного видео (категория Авто). Колонка listings.video на сервере.
+  String? get video => getField<String>('video');
+  set video(String? value) => setField<String>('video', value);
+
   int? get categoryId => getField<int>('category_id');
   set categoryId(int? value) => setField<int>('category_id', value);
 
@@ -70,4 +74,16 @@ class ListingsRow extends SupabaseDataRow {
   String? get moderationReason => getField<String>('moderation_reason');
   set moderationReason(String? value) =>
       setField<String>('moderation_reason', value);
+
+  /// app — из приложения, parse — парсинг (supabase/listing_feed_layers.sql).
+  String? get origin => getField<String>('origin');
+
+  /// Метки Sabr AI (supabase/sabr_ai.sql). Пока SQL не применён — всегда null.
+  String? get aiSubtype => getField<String>('ai_subtype');
+  String? get aiOfferOrSeek => getField<String>('ai_offer_or_seek');
+  String? get aiForWhom => getField<String>('ai_for_whom');
+  String? get aiDistrict => getField<String>('ai_district');
+  String? get aiConfidence => getField<String>('ai_confidence');
+  bool get aiManual => getField<bool>('ai_manual') ?? false;
+  DateTime? get aiProcessedAt => getField<DateTime>('ai_processed_at');
 }

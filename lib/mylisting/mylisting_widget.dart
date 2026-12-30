@@ -1,4 +1,5 @@
 import '/components/ekb_no_photo.dart';
+import '/components/ekb_play_badge.dart';
 import 'dart:async';
 
 import '/dbdd/category_block_background.dart';
@@ -8,6 +9,8 @@ import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/services/ekb_image_cache.dart';
 import '/services/ekb_image_url.dart';
+import '/services/listing_photos.dart';
+import '/services/listing_video.dart';
 import '/theme/ekb_breakpoints.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -108,9 +111,33 @@ class _MylistingWidgetState extends State<MylistingWidget> {
 
     _deleting = true;
     try {
+      ListingsRow? listing;
+      try {
+        final rows = await ListingsTable()
+            .querySingleRow(queryFn: (q) => q.eqOrNull('id', id));
+        if (rows.isNotEmpty) listing = rows.first;
+      } catch (e) {
+        debugPrint('Listing lookup before delete failed: $e');
+      }
       await ListingsTable().delete(
         matchingRows: (rows) => rows.eqOrNull('id', id),
       );
+      if (listing != null) {
+        final urls = <String>{
+          ...listingPhotoUrls(listing.img, listing.images),
+          if (listingVideoUrl(listing.video).isNotEmpty) ...[
+            listingVideoUrl(listing.video),
+            listingVideoPosterUrl(listing.video),
+          ],
+        };
+        for (final url in urls) {
+          try {
+            await deleteSupabaseFileFromPublicUrl(url);
+          } catch (e) {
+            debugPrint('Listing file delete failed: $e');
+          }
+        }
+      }
     } catch (e) {
       // Раньше ошибка терялась молча: «Удалить» нажали — ничего не произошло.
       debugPrint('Delete listing failed: $e');
@@ -233,6 +260,7 @@ class _MylistingWidgetState extends State<MylistingWidget> {
         PagpageWidget.routeName,
         queryParameters: {
           'idproductpage': serializeParam(listing.id, ParamType.String),
+          'src': 'my_listings',
         }.withoutNulls,
       ),
       borderRadius: BorderRadius.circular(5),
@@ -264,7 +292,12 @@ class _MylistingWidgetState extends State<MylistingWidget> {
               SizedBox(
                 width: 100,
                 height: 104,
-                child: _listingImage(context, listing.img, listing.categoryId),
+                child: EkbVideoCover(
+                  imageUrl: listing.img,
+                  badgeSize: 34,
+                  child:
+                      _listingImage(context, listing.img, listing.categoryId),
+                ),
               ),
               Expanded(
                 child: Padding(

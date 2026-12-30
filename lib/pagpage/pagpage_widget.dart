@@ -12,19 +12,53 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:video_player/video_player.dart';
 import '/components/ekb_listing_card.dart';
 import '/services/ekb_image_cache.dart';
 import '/services/ekb_image_url.dart';
 import '/services/share_links.dart';
+import '/services/analytics_service.dart';
+import '/services/category_interests.dart';
 import '/services/favorites_service.dart';
 import '/services/listing_photos.dart';
+import '/services/listing_video.dart';
+import '/components/ekb_play_badge.dart';
 import '/comments/comments_section.dart';
 import '/services/comments_service.dart';
-import '/services/interests_service.dart';
 import '/services/moderation_service.dart';
 import '/theme/ekb_breakpoints.dart';
 import 'pagpage_model.dart';
 export 'pagpage_model.dart';
+
+/// Слайд галереи объявления: фото или видео (оно идёт первым).
+class _ListingMedia {
+  const _ListingMedia.photo(this.url)
+      : isVideo = false,
+        posterUrl = '';
+  const _ListingMedia.video(this.url, {this.posterUrl = ''}) : isVideo = true;
+
+  final String url;
+  final bool isVideo;
+
+  /// Кадр из видео, пока ролик загружается. Пусто — кадра нет.
+  final String posterUrl;
+}
+
+List<_ListingMedia> _listingMediaItems(ListingsRow listing) {
+  return [
+    for (final item in listingMediaSequence(
+      photos: listingPhotoUrls(listing.img, listing.images),
+      video: listing.video,
+    ))
+      item.isVideo
+          ? _ListingMedia.video(
+              item.url,
+              posterUrl:
+                  isListingVideoPoster(listing.img) ? listing.img!.trim() : '',
+            )
+          : _ListingMedia.photo(item.url),
+  ];
+}
 
 class PagpageWidget extends StatefulWidget {
   const PagpageWidget({
@@ -33,6 +67,7 @@ class PagpageWidget extends StatefulWidget {
     this.previewImg,
     this.previewTitle,
     this.previewPrice,
+    this.source,
   }) : idproductpage = idproductpage ?? '1';
 
   final String idproductpage;
@@ -44,6 +79,9 @@ class PagpageWidget extends StatefulWidget {
   /// Заголовок и цена из карточки — видны сразу, пока грузится остальное.
   final String? previewTitle;
   final String? previewPrice;
+
+  /// Откуда открыли (лента, поиск, пуш…) — только для аналитики.
+  final String? source;
 
   static String routeName = 'pagpage';
   static String routePath = '/pagpage';
@@ -81,6 +119,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
   bool _isFavorite = false;
   bool _sellerBlocked = false;
   String? _resolvedSellerName;
+  int? _listingCategoryId;
 
   @override
   void initState() {
@@ -186,8 +225,6 @@ class _PagpageWidgetState extends State<PagpageWidget> {
       rethrow;
     }
     final listing = rows.isNotEmpty ? rows.first : null;
-    // Для подборки «Сизге» на главной (только на телефоне).
-    if (listing != null) InterestsService.recordView(listing.categoryId);
     final hasUserName = listing?.userName?.trim().isNotEmpty ?? false;
     final userId = listing?.userId;
     // Имя продавца — мелочь: догружаем отдельно, страницу не задерживаем.
@@ -200,6 +237,21 @@ class _PagpageWidgetState extends State<PagpageWidget> {
             .timeout(const Duration(seconds: 5));
       } catch (e) {
         debugPrint('block check failed: $e');
+      }
+    }
+    if (listing != null) {
+      _listingCategoryId = listing.categoryId;
+      final listingId = (listing.id ?? widget.idproductpage).trim();
+      if (listingId.isNotEmpty) {
+        AnalyticsService.trackListingView(
+          listingId: listingId,
+          categoryId: listing.categoryId,
+          source: widget.source,
+        );
+        CategoryInterests.noteListingView(
+          listingId: listingId,
+          categoryId: listing.categoryId,
+        );
       }
     }
     return listing;
@@ -237,6 +289,9 @@ class _PagpageWidgetState extends State<PagpageWidget> {
   Future<void> _toggleFavorite() async {
     final nowFavorite = await FavoritesService.toggle(widget.idproductpage);
     HapticFeedback.lightImpact();
+    if (nowFavorite) {
+      CategoryInterests.recordStrong(_listingCategoryId);
+    }
     if (mounted) {
       setState(() => _isFavorite = nowFavorite);
     }
@@ -271,19 +326,40 @@ class _PagpageWidgetState extends State<PagpageWidget> {
     ));
   }
 
-  Future<void> _call(String phone) => _launchOrCopy(
-        Uri(scheme: 'tel', path: '+${_normalizedPhone(phone)}'),
-        phone,
-      );
+  Future<void> _call(String phone) {
+    AnalyticsService.track('contact_tap', {
+      'channel': 'phone',
+      'listing_id': widget.idproductpage,
+      'source': widget.source ?? 'unknown',
+    });
+    CategoryInterests.recordStrong(_listingCategoryId);
+    return _launchOrCopy(
+      Uri(scheme: 'tel', path: '+${_normalizedPhone(phone)}'),
+      phone,
+    );
+  }
 
-  Future<void> _openWhatsApp(String phone) => _launchOrCopy(
-        Uri.parse('https://wa.me/${_normalizedPhone(phone)}'),
-        phone,
-        mode: LaunchMode.externalApplication,
-      );
+  Future<void> _openWhatsApp(String phone) {
+    AnalyticsService.track('contact_tap', {
+      'channel': 'whatsapp',
+      'listing_id': widget.idproductpage,
+      'source': widget.source ?? 'unknown',
+    });
+    CategoryInterests.recordStrong(_listingCategoryId);
+    return _launchOrCopy(
+      Uri.parse('https://wa.me/${_normalizedPhone(phone)}'),
+      phone,
+      mode: LaunchMode.externalApplication,
+    );
+  }
 
   Future<void> _shareListing(ListingsRow listing,
       [BuildContext? buttonContext]) async {
+    AnalyticsService.track('share_tap', {
+      'listing_id': listing.id ?? widget.idproductpage,
+      'source': 'listing',
+    });
+    CategoryInterests.recordStrong(listing.categoryId);
     final title = valueOrDefault<String>(
         listing.title, FFLocalizations.of(context).getText('c5j5d6pi'));
     // Без цены — делимся просто названием (как в карточке ленты).
@@ -542,22 +618,21 @@ class _PagpageWidgetState extends State<PagpageWidget> {
     }
   }
 
-  void _openFullscreenImage(String? imageUrl, int? categoryId) =>
-      _openFullscreenPhotos(
-          [if ((imageUrl ?? '').trim().isNotEmpty) imageUrl!], 0, categoryId);
-
-  void _openFullscreenPhotos(
-      List<String> photos, int initialIndex, int? categoryId) {
-    // Нет фото — не открываем чёрный экран с той же заглушкой.
-    if (photos.isEmpty) return;
+  void _openFullscreenMedia(
+    List<_ListingMedia> media,
+    int initialIndex,
+    int? categoryId,
+  ) {
+    // Нет медиа — не открываем чёрный экран с той же заглушкой.
+    if (media.isEmpty) return;
     Navigator.of(context).push(
       PageRouteBuilder(
         opaque: false,
         barrierColor: Colors.black,
         pageBuilder: (context, animation, __) => FadeTransition(
           opacity: animation,
-          child: _FullscreenImageViewer(
-            imageUrls: photos,
+          child: _FullscreenMediaViewer(
+            media: media,
             initialIndex: initialIndex,
             categoryId: categoryId,
           ),
@@ -566,27 +641,42 @@ class _PagpageWidgetState extends State<PagpageWidget> {
     );
   }
 
-  /// Фото объявления: одно — как раньше; несколько — листаются свайпом,
-  /// с точками внизу. Нажатие открывает это фото на весь экран.
+  /// Медиа объявления: видео (если есть), затем фото. Листаются свайпом,
+  /// с точками внизу. Нажатие открывает слайд на весь экран.
   Widget _listingPhotos(ListingsRow listing) {
-    final photos = listingPhotoUrls(listing.img, listing.images);
-    if (photos.length <= 1) {
-      // Обложка пустая, а в images фото есть — показываем его.
-      final cover = photos.isEmpty ? listing.img : photos.first;
-      return GestureDetector(
-        onTap: () => _openFullscreenImage(cover, listing.categoryId),
-        child: Hero(
-          tag: 'listing-image-${listing.id}',
-          child: _heroImage(cover, listing.categoryId),
-        ),
+    final media = _listingMediaItems(listing);
+    if (media.isEmpty) {
+      return Hero(
+        tag: 'listing-image-${listing.id}',
+        child: _heroImage(null, listing.categoryId),
       );
     }
-    return _PhotoGallery(
-      photos: photos,
+    if (media.length == 1) {
+      final item = media.first;
+      final slide = item.isVideo
+          ? _NetworkVideoSlide(
+              url: item.url,
+              posterUrl: item.posterUrl,
+              fit: BoxFit.cover,
+              interactive: false,
+            )
+          : _heroImage(item.url, listing.categoryId);
+      return GestureDetector(
+        onTap: () => _openFullscreenMedia(media, 0, listing.categoryId),
+        child: item.isVideo
+            ? slide
+            : Hero(
+                tag: 'listing-image-${listing.id}',
+                child: slide,
+              ),
+      );
+    }
+    return _MediaGallery(
+      media: media,
       heroTag: 'listing-image-${listing.id}',
       imageBuilder: (url) => _heroImage(url, listing.categoryId),
       onOpen: (index) =>
-          _openFullscreenPhotos(photos, index, listing.categoryId),
+          _openFullscreenMedia(media, index, listing.categoryId),
     );
   }
 
@@ -600,6 +690,11 @@ class _PagpageWidgetState extends State<PagpageWidget> {
   Widget _placeholderImage(int? categoryId) =>
       EkbNoPhoto(categoryId: categoryId);
 
+  /// Фото шириной в экран: декодировать оригинал с камеры (4000 px) незачем.
+  int get _screenCacheWidth =>
+      (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context))
+          .round();
+
   Widget _heroImage(String? imageUrl, int? categoryId) {
     if (imageUrl == null || imageUrl.isEmpty) {
       return _placeholderImage(categoryId);
@@ -610,6 +705,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,
+      memCacheWidth: _screenCacheWidth,
       fadeInDuration: const Duration(milliseconds: 200),
       // Пока грузится полное фото — уменьшенное из кэша ленты, без серого экрана.
       placeholder: (_, __) => CachedNetworkImage(
@@ -904,6 +1000,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
                   imageUrl: preview,
                   cacheManager: EkbImageCacheManager.instance,
                   fit: BoxFit.cover,
+                  memCacheWidth: _screenCacheWidth,
                   fadeInDuration: Duration.zero,
                   placeholder: (_, __) =>
                       Container(color: const Color(0xFFE2E8F0)),
@@ -1334,7 +1431,7 @@ class _PagpageWidgetState extends State<PagpageWidget> {
             mainAxisExtent: EkbListingCard.gridExtent(context),
           ),
           itemBuilder: (context, index) =>
-              EkbListingCard.fromListingsRow(items[index]),
+              EkbListingCard.fromListingsRow(items[index], source: 'similar'),
         );
         final title = _sectionTitle(
           FFLocalizations.of(context).getText('pgrec1'),
@@ -1883,23 +1980,23 @@ class _PagpageWidgetState extends State<PagpageWidget> {
   }
 }
 
-/// Фото на весь экран; если фото несколько — листаются свайпом.
-class _FullscreenImageViewer extends StatefulWidget {
-  const _FullscreenImageViewer({
-    required this.imageUrls,
+/// Медиа на весь экран; фото с зумом, видео с play/pause.
+class _FullscreenMediaViewer extends StatefulWidget {
+  const _FullscreenMediaViewer({
+    required this.media,
     this.initialIndex = 0,
     this.categoryId,
   });
 
-  final List<String> imageUrls;
+  final List<_ListingMedia> media;
   final int initialIndex;
   final int? categoryId;
 
   @override
-  State<_FullscreenImageViewer> createState() => _FullscreenImageViewerState();
+  State<_FullscreenMediaViewer> createState() => _FullscreenMediaViewerState();
 }
 
-class _FullscreenImageViewerState extends State<_FullscreenImageViewer> {
+class _FullscreenMediaViewerState extends State<_FullscreenMediaViewer> {
   late final PageController _controller =
       PageController(initialPage: widget.initialIndex);
   late int _index = widget.initialIndex;
@@ -1942,24 +2039,43 @@ class _FullscreenImageViewerState extends State<_FullscreenImageViewer> {
                   imageUrl: url,
                   cacheManager: EkbImageCacheManager.instance,
                   fit: BoxFit.contain,
+                  // С запасом под зум, но не оригинал с камеры целиком.
+                  memCacheWidth: (MediaQuery.sizeOf(context).width *
+                          MediaQuery.devicePixelRatioOf(context) *
+                          2)
+                      .round(),
                   errorWidget: (_, __, ___) => _noPhoto(),
                 ),
         ),
       );
 
+  Widget _slide(_ListingMedia item, int i) {
+    if (item.isVideo) {
+      return _NetworkVideoSlide(
+        url: item.url,
+        posterUrl: item.posterUrl,
+        fit: BoxFit.contain,
+        active: i == _index,
+        autoplay: i == _index,
+        interactive: true,
+      );
+    }
+    return _photo(item.url, i);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final urls = widget.imageUrls;
+    final media = widget.media;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         children: [
-          if (urls.length <= 1)
-            _photo(urls.isEmpty ? '' : urls.first, 0)
+          if (media.length <= 1)
+            _slide(media.isEmpty ? const _ListingMedia.photo('') : media.first, 0)
           else
             PageView.builder(
               controller: _controller,
-              itemCount: urls.length,
+              itemCount: media.length,
               physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
               onPageChanged: (i) => setState(() {
                 _index = i;
@@ -1968,7 +2084,7 @@ class _FullscreenImageViewerState extends State<_FullscreenImageViewer> {
                   c.value = Matrix4.identity();
                 }
               }),
-              itemBuilder: (_, i) => _photo(urls[i], i),
+              itemBuilder: (_, i) => _slide(media[i], i),
             ),
           SafeArea(
             child: Padding(
@@ -1993,14 +2109,14 @@ class _FullscreenImageViewerState extends State<_FullscreenImageViewer> {
               ),
             ),
           ),
-          if (urls.length > 1)
+          if (media.length > 1)
             SafeArea(
               child: Align(
                 alignment: Alignment.bottomCenter,
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 16),
                   child: Text(
-                    '${_index + 1} / ${urls.length}',
+                    '${_index + 1} / ${media.length}',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 15,
@@ -2016,26 +2132,26 @@ class _FullscreenImageViewerState extends State<_FullscreenImageViewer> {
   }
 }
 
-/// Несколько фото на странице объявления: листаются свайпом, точки внизу.
+/// Несколько медиа на странице объявления: листаются свайпом, точки внизу.
 /// Hero-анимация из ленты — только у первого фото (обложки).
-class _PhotoGallery extends StatefulWidget {
-  const _PhotoGallery({
-    required this.photos,
+class _MediaGallery extends StatefulWidget {
+  const _MediaGallery({
+    required this.media,
     required this.heroTag,
     required this.imageBuilder,
     required this.onOpen,
   });
 
-  final List<String> photos;
+  final List<_ListingMedia> media;
   final String heroTag;
   final Widget Function(String url) imageBuilder;
   final void Function(int index) onOpen;
 
   @override
-  State<_PhotoGallery> createState() => _PhotoGalleryState();
+  State<_MediaGallery> createState() => _MediaGalleryState();
 }
 
-class _PhotoGalleryState extends State<_PhotoGallery> {
+class _MediaGalleryState extends State<_MediaGallery> {
   final PageController _controller = PageController();
   int _index = 0;
 
@@ -2047,20 +2163,34 @@ class _PhotoGalleryState extends State<_PhotoGallery> {
 
   @override
   Widget build(BuildContext context) {
-    final photos = widget.photos;
+    final media = widget.media;
     return Stack(
       fit: StackFit.expand,
       children: [
         PageView.builder(
           controller: _controller,
-          itemCount: photos.length,
+          itemCount: media.length,
           onPageChanged: (i) => setState(() => _index = i),
           itemBuilder: (_, i) {
-            final image = widget.imageBuilder(photos[i]);
-            return GestureDetector(
+            final item = media[i];
+            final slide = item.isVideo
+                ? _NetworkVideoSlide(
+                    url: item.url,
+                    posterUrl: item.posterUrl,
+                    fit: BoxFit.cover,
+                    active: i == _index,
+                    interactive: false,
+                  )
+                : widget.imageBuilder(item.url);
+            final child = GestureDetector(
               onTap: () => widget.onOpen(i),
-              child: i == 0 ? Hero(tag: widget.heroTag, child: image) : image,
+              child: slide,
             );
+            // Hero только у обложки-фото (первый слайд, если это фото).
+            if (i == 0 && !item.isVideo) {
+              return Hero(tag: widget.heroTag, child: child);
+            }
+            return child;
           },
         ),
         Positioned(
@@ -2071,7 +2201,7 @@ class _PhotoGalleryState extends State<_PhotoGallery> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                for (var i = 0; i < photos.length; i++)
+                for (var i = 0; i < media.length; i++)
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
                     margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -2092,6 +2222,260 @@ class _PhotoGalleryState extends State<_PhotoGallery> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Сетевое видео с play/pause. На неактивном слайде ставится на паузу.
+class _NetworkVideoSlide extends StatefulWidget {
+  const _NetworkVideoSlide({
+    required this.url,
+    this.posterUrl = '',
+    this.fit = BoxFit.contain,
+    this.active = true,
+    this.autoplay = false,
+    this.interactive = true,
+  });
+
+  final String url;
+  final String posterUrl;
+  final BoxFit fit;
+  final bool active;
+  final bool autoplay;
+
+  /// false — только превью (тап обрабатывает родитель, например fullscreen).
+  final bool interactive;
+
+  @override
+  State<_NetworkVideoSlide> createState() => _NetworkVideoSlideState();
+}
+
+class _NetworkVideoSlideState extends State<_NetworkVideoSlide> {
+  VideoPlayerController? _controller;
+  bool _ready = false;
+  bool _failed = false;
+  bool _muted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    final previous = _controller;
+    previous?.removeListener(_onTick);
+    await previous?.dispose();
+    final controller = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+    _controller = controller;
+    if (mounted) {
+      setState(() {
+        _ready = false;
+        _failed = false;
+      });
+    }
+    try {
+      await controller.initialize();
+      await controller.setLooping(true);
+      await controller.setVolume(_muted ? 0 : 1);
+      if (!mounted || _controller != controller) {
+        await controller.dispose();
+        return;
+      }
+      controller.addListener(_onTick);
+      setState(() => _ready = true);
+      if (widget.active && widget.autoplay) {
+        unawaited(controller.play());
+      }
+    } catch (e) {
+      debugPrint('Video init failed: $e');
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  void _onTick() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(covariant _NetworkVideoSlide oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      unawaited(_init());
+      return;
+    }
+    final controller = _controller;
+    if (controller == null || !_ready) return;
+    if (!widget.active && oldWidget.active) {
+      controller.pause();
+    } else if (widget.active && widget.autoplay && !oldWidget.active) {
+      unawaited(controller.play());
+    }
+  }
+
+  @override
+  void dispose() {
+    final controller = _controller;
+    controller?.removeListener(_onTick);
+    controller?.dispose();
+    super.dispose();
+  }
+
+  void _toggle() {
+    final controller = _controller;
+    if (controller == null || !_ready) return;
+    if (controller.value.isPlaying) {
+      controller.pause();
+    } else {
+      unawaited(controller.play());
+    }
+    setState(() {});
+  }
+
+  Future<void> _toggleMute() async {
+    final controller = _controller;
+    if (controller == null || !_ready) return;
+    _muted = !_muted;
+    await controller.setVolume(_muted ? 0 : 1);
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) {
+      return ColoredBox(
+        color: const Color(0xFF111111),
+        child: Center(
+          child: widget.interactive
+              ? TextButton(
+                  onPressed: _init,
+                  child: Text(
+                    FFLocalizations.of(context).getVariableText(
+                      ruText: 'Повторить',
+                      kyText: 'Кайра',
+                    ),
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                )
+              : const Icon(
+                  Icons.videocam_off_outlined,
+                  color: Colors.white54,
+                  size: 40,
+                ),
+        ),
+      );
+    }
+    final controller = _controller;
+    if (!_ready || controller == null) {
+      final hasPoster = widget.posterUrl.isNotEmpty;
+      return ColoredBox(
+        color: const Color(0xFF111111),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (hasPoster)
+              CachedNetworkImage(
+                // Тот же размер, что в карточке, — уже лежит в кэше.
+                imageUrl: ekbStorageThumbUrl(widget.posterUrl),
+                cacheManager: EkbImageCacheManager.instance,
+                fit: widget.fit,
+                fadeInDuration: Duration.zero,
+                errorWidget: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            if (hasPoster && !widget.interactive)
+              const EkbPlayBadge(size: 68)
+            else
+              const Center(
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    valueColor: AlwaysStoppedAnimation(Colors.white),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    final playing = controller.value.isPlaying;
+    final duration = controller.value.duration;
+    final position = controller.value.position;
+    final progress = duration.inMilliseconds <= 0
+        ? 0.0
+        : (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
+    final content = ColoredBox(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          FittedBox(
+            fit: widget.fit,
+            child: SizedBox(
+              width: controller.value.size.width,
+              height: controller.value.size.height,
+              child: VideoPlayer(controller),
+            ),
+          ),
+          if (!playing)
+            const Center(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Color(0x66000000),
+                  shape: BoxShape.circle,
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Icon(
+                    Icons.play_arrow_rounded,
+                    color: Colors.white,
+                    size: 44,
+                  ),
+                ),
+              ),
+            ),
+          if (widget.interactive)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 18,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 3,
+                      backgroundColor: Colors.white24,
+                      color: Colors.white,
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: IconButton(
+                      onPressed: _toggleMute,
+                      icon: Icon(
+                        _muted
+                            ? Icons.volume_off_rounded
+                            : Icons.volume_up_rounded,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (!widget.interactive) return content;
+    return GestureDetector(
+      onTap: _toggle,
+      behavior: HitTestBehavior.opaque,
+      child: content,
     );
   }
 }

@@ -158,10 +158,10 @@ In App Store Connect, under **App Privacy**:
 #### 2. User Content
 - **Photos / Videos**:
   - **Collected**: Yes.
-  - **Usage**: App Functionality (allowing users to upload photos for classified listings via camera or photo library).
+  - **Usage**: App Functionality (allowing users to upload photos and, for car listings, one video via camera or photo library).
   - **Permissions declared in Info.plist**:
     - `NSCameraUsageDescription`: *"Camera access is required to take a photo for a listing."*
-    - `NSPhotoLibraryUsageDescription`: *"Photo library access is required to select a photo for a listing."*
+    - `NSPhotoLibraryUsageDescription`: *"Photo library access is required to select a photo or video for a listing."*
   - **Linked to user**: Yes (associated with the uploaded listing).
   - **Tracking**: **No**.
 - **Customer Support / Reports**:
@@ -176,10 +176,29 @@ In App Store Connect, under **App Privacy**:
   - **Usage**: App Functionality.
   - **Linked to user**: May be linked to user ID or unlinked for guest device tokens.
   - **Tracking**: **No**.
+- **Product Analytics Device ID** (app-generated UUID in SharedPreferences, not IDFA):
+  - **Collected**: Yes.
+  - **Usage**: Analytics + App Functionality (funnels, stability; stored in our Supabase `analytics_events`).
+  - **Linked to user**: May be linked when the user is signed in (`user_id`); otherwise unlinked.
+  - **Tracking**: **No** (no cross-app / advertising use; no Advertising Identifier).
 
-#### 4. Tracking Declaration
+#### 4. Product Interaction / Usage Data
+- **App events** (open, listing view, search length, create listing steps/errors, sign-in steps, shop view, contact/share taps, push open):
+  - **Collected**: Yes.
+  - **Usage**: Analytics + App Functionality.
+  - **Linked to user**: May be linked when signed in; otherwise tied only to the analytics device id.
+  - **Tracking**: **No**.
+
+#### 5. Diagnostics
+- **Crash Data** (Firebase Crashlytics, Google):
+  - **Collected**: Yes.
+  - **Usage**: App Functionality.
+  - **Linked to user**: **No** (no account id, name or phone attached).
+  - **Tracking**: **No**.
+
+#### 6. Tracking Declaration
 - **Question**: *"Do you or your third-party partners use data from this app to track users across apps and websites owned by other companies?"*
-- **Answer**: **NO**. The app does not participate in cross-app tracking or advertising data brokers.
+- **Answer**: **NO**. The app does not participate in cross-app tracking or advertising data brokers. No IDFA / ATT prompt; product analytics stay on our backend; crash reports go to Firebase Crashlytics only.
 
 ---
 

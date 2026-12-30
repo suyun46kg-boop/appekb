@@ -95,6 +95,7 @@ class _WelcomeWidgetState extends State<WelcomeWidget>
     try {
       if (_notificationsOff && !_notificationPromptDone) {
         await PushNotificationService.requestPermission();
+        await PushNotificationService.markPermissionPrompted();
         _notificationPromptDone = true;
       }
     } catch (e) {

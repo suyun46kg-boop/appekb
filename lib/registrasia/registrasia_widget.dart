@@ -6,6 +6,7 @@ import '/backend/supabase/supabase.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/custom_functions.dart' as functions;
 import '/index.dart';
+import '/services/analytics_service.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -46,6 +47,7 @@ class _RegistrasiaWidgetState extends State<RegistrasiaWidget> {
   void initState() {
     super.initState();
     _model = createModel(context, () => RegistrasiaModel());
+    AnalyticsService.track('auth_start', {'method': 'register'});
 
     _model.namefildTextController ??= TextEditingController();
     _model.namefildFocusNode ??= FocusNode();
@@ -83,13 +85,25 @@ class _RegistrasiaWidgetState extends State<RegistrasiaWidget> {
 
   void _refresh() => safeSetState(() {});
 
+  void _trackError(String reason) => AnalyticsService.track('auth_error', {
+        'method': 'register',
+        'reason': reason,
+      });
+
+  bool _passwordStepTracked = false;
+
   // ---- steps -----------------------------------------------------------
 
   void _goToPasswordStep() {
     if (!_step1Valid) {
+      _trackError(_nameValid ? 'form_phone' : 'form_name');
       safeSetState(() => _showStep1Errors = true);
       (_nameValid ? _phoneKey : _nameKey).currentState?.shake();
       return;
+    }
+    if (!_passwordStepTracked) {
+      _passwordStepTracked = true;
+      AnalyticsService.track('auth_password_step', {'method': 'register'});
     }
     safeSetState(() => _step = 1);
     // Let the slide-in start before the keyboard retargets.
@@ -110,6 +124,7 @@ class _RegistrasiaWidgetState extends State<RegistrasiaWidget> {
       return;
     }
     if (!_passwordValid) {
+      _trackError('form_password');
       safeSetState(() => _showStep2Errors = true);
       _passwordKey.currentState?.shake();
       return;
@@ -154,8 +169,11 @@ class _RegistrasiaWidgetState extends State<RegistrasiaWidget> {
         'name': _model.namefildTextController.text.trim(),
       });
     } catch (_) {
+      _trackError('profile_save');
       if (!mounted) return;
       showAuthSnack(context, _t('authregp'));
+      safeSetState(() => _submitting = false);
+      return;
     }
 
     if (!mounted) return;

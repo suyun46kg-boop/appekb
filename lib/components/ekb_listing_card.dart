@@ -1,9 +1,13 @@
+import 'dart:ui' as ui show TextDirection;
+
 import '/components/ekb_no_photo.dart';
 import '/components/ekb_generated_cover.dart';
+import '/components/ekb_play_badge.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/services/ekb_image_cache.dart';
 import '/services/ekb_image_url.dart';
+import '/services/category_interests.dart';
 import '/services/favorites_service.dart';
 import '/theme/ekb_typography.dart';
 import '/components/shimmer_widgets.dart';
@@ -64,10 +68,12 @@ class EkbListingCard extends StatefulWidget {
     this.categoryId,
     this.showDescription = true,
     this.hero = false,
+    this.pinned = false,
+    this.source,
   });
 
   factory EkbListingCard.fromListingsRow(ListingsRow row,
-      {bool showDescription = true}) {
+      {bool showDescription = true, bool pinned = false, String? source}) {
     return EkbListingCard(
       id: row.id ?? '0',
       title: row.title,
@@ -78,13 +84,16 @@ class EkbListingCard extends StatefulWidget {
       publishedAt: row.createdAt,
       categoryId: row.categoryId,
       showDescription: showDescription,
+      pinned: pinned,
+      source: source,
     );
   }
 
   /// [hero] — фото «вылетает» из карточки на страницу объявления.
   /// Включать только там, где одно объявление не может встретиться дважды
   /// на экране (иначе одинаковые Hero-теги ломают переход).
-  factory EkbListingCard.fromJson(dynamic item, {bool hero = false}) {
+  factory EkbListingCard.fromJson(dynamic item,
+      {bool hero = false, String? source}) {
     final rawDate = getJsonField(item, r'''$.created_at''')?.toString();
     return EkbListingCard(
       id: getJsonField(item, r'''$.id''')?.toString() ?? '0',
@@ -98,6 +107,9 @@ class EkbListingCard extends StatefulWidget {
       categoryId: int.tryParse(
           getJsonField(item, r'''$.category_id''')?.toString() ?? ''),
       hero: hero,
+      // Ленты запрашивают listing_pins(position): объект — значит в «Топе».
+      pinned: item is Map && item['listing_pins'] is Map,
+      source: source,
     );
   }
 
@@ -144,6 +156,12 @@ class EkbListingCard extends StatefulWidget {
   final bool showDescription;
   final bool hero;
 
+  /// Закреплено в «Топе» (listing_pins) — значок на фото.
+  final bool pinned;
+
+  /// Где показана карточка (лента, поиск…) — только для аналитики.
+  final String? source;
+
   @override
   State<EkbListingCard> createState() => _EkbListingCardState();
 }
@@ -166,7 +184,9 @@ class _EkbListingCardState extends State<EkbListingCard> {
 
   Future<void> _loadFavoriteState() async {
     final id = widget.id;
-    final isFavorite = await FavoritesService.isFavorite(id);
+    // Набор уже в памяти — без async на каждую карточку при каждом лайке.
+    final isFavorite = FavoritesService.isFavoriteNow(id) ??
+        await FavoritesService.isFavorite(id);
     // Карточку могли переиспользовать под другое объявление, пока ждали.
     if (mounted && id == widget.id && isFavorite != _isFavorite) {
       setState(() => _isFavorite = isFavorite);
@@ -174,9 +194,13 @@ class _EkbListingCardState extends State<EkbListingCard> {
   }
 
   Future<void> _toggleFavorite() async {
-    final nowFavorite = await FavoritesService.toggle(widget.id);
     HapticFeedback.lightImpact();
-    if (mounted) {
+    setState(() => _isFavorite = !_isFavorite);
+    final nowFavorite = await FavoritesService.toggle(widget.id);
+    if (nowFavorite) {
+      CategoryInterests.recordStrong(widget.categoryId);
+    }
+    if (mounted && nowFavorite != _isFavorite) {
       setState(() => _isFavorite = nowFavorite);
     }
   }
@@ -236,6 +260,7 @@ class _EkbListingCardState extends State<EkbListingCard> {
           PagpageWidget.routeName,
           queryParameters: {
             'idproductpage': serializeParam(widget.id, ParamType.String),
+            'src': widget.source,
             // Страница сразу показывает фото, заголовок и цену из карточки,
             // пока грузится остальное (и фото «перелетает» из ленты).
             if (_hasPhoto)
@@ -269,10 +294,13 @@ class _EkbListingCardState extends State<EkbListingCard> {
                 children: [
                   _withHero(
                     _hasPhoto
-                        ? _ListingImage(
-                            imageUrl: widget.imageUrl!,
-                            categoryId: widget.categoryId,
-                            onError: _onPhotoError,
+                        ? EkbVideoCover(
+                            imageUrl: widget.imageUrl,
+                            child: _ListingImage(
+                              imageUrl: widget.imageUrl!,
+                              categoryId: widget.categoryId,
+                              onError: _onPhotoError,
+                            ),
                           )
                         : EkbGeneratedCover(
                             title: _title(context),
@@ -280,6 +308,8 @@ class _EkbListingCardState extends State<EkbListingCard> {
                             categoryId: widget.categoryId,
                           ),
                   ),
+                  if (widget.pinned)
+                    const Positioned(top: 8, left: 8, child: _TopBadge()),
                   Positioned(
                     top: 6,
                     right: 6,
@@ -308,13 +338,15 @@ class _EkbListingCardState extends State<EkbListingCard> {
   /// left after the title and price (2, 1 or none) instead of overflowing.
   /// Without a photo the title is already on the cover, so it isn't repeated
   /// and the description gets up to 4 lines.
+  /// Регэксп и замеры TextPainter дорогие, а карточки в сетке
+  /// перестраиваются часто: считаем заново, только когда что-то поменялось.
+  Object? _textLayoutKey;
+  late ({String description, int descLines, bool showDate}) _textLayout;
+
   Widget _buildText(BuildContext context, BoxConstraints constraints) {
     const gap = 4.0;
-    const dateGap = 8.0;
     final title = _title(context);
     final showTitle = _hasPhoto;
-    final description =
-        stripTitleFromDescription(title, widget.description ?? '');
     // «Договорная» в карточке не показываем — только реальную цену.
     final showPrice = !isNegotiatedPriceText(widget.priceText);
     final price = showPrice
@@ -324,41 +356,31 @@ class _EkbListingCardState extends State<EkbListingCard> {
 
     final textScaler = MediaQuery.textScalerOf(context);
     final textDirection = Directionality.of(context);
-    Size measure(String text, TextStyle style,
-        {int maxLines = 1, double maxWidth = double.infinity}) {
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: style),
-        maxLines: maxLines,
-        ellipsis: '…',
-        textDirection: textDirection,
+    final key = (
+      title,
+      widget.description,
+      widget.showDescription,
+      showTitle,
+      price,
+      date,
+      constraints,
+      textScaler,
+      textDirection,
+    );
+    if (key != _textLayoutKey) {
+      _textLayoutKey = key;
+      _textLayout = _measureText(
+        constraints: constraints,
+        title: title,
+        showTitle: showTitle,
+        showPrice: showPrice,
+        price: price,
+        date: date,
         textScaler: textScaler,
-      )..layout(maxWidth: maxWidth);
-      final size = painter.size;
-      painter.dispose();
-      return size;
+        textDirection: textDirection,
+      );
     }
-
-    final width = constraints.maxWidth;
-    final titleHeight = showTitle
-        ? measure(title, EkbTypography.listingTitle,
-                    maxLines: 2, maxWidth: width)
-                .height +
-            gap
-        : 0.0;
-    final priceSize =
-        showPrice ? measure(price, EkbTypography.price) : Size.zero;
-    final dateSize =
-        date.isEmpty ? Size.zero : measure(date, EkbTypography.meta);
-    final showDate = date.isNotEmpty &&
-        (!showPrice || priceSize.width + dateGap + dateSize.width <= width);
-    final footerHeight = showPrice ? priceSize.height : dateSize.height;
-
-    var descLines = 0;
-    if (widget.showDescription && description.isNotEmpty) {
-      final lineHeight = measure('А', EkbTypography.listingDesc).height;
-      final free = constraints.maxHeight - titleHeight - footerHeight - gap;
-      descLines = (free / lineHeight).floor().clamp(0, showTitle ? 2 : 4);
-    }
+    final (:description, :descLines, :showDate) = _textLayout;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -398,12 +420,72 @@ class _EkbListingCardState extends State<EkbListingCard> {
                 ),
               ),
             if (showDate) ...[
-              if (showPrice) const SizedBox(width: dateGap),
+              if (showPrice) const SizedBox(width: _dateGap),
               Text(date, maxLines: 1, style: EkbTypography.meta),
             ],
           ],
         ),
       ],
+    );
+  }
+
+  static const _dateGap = 8.0;
+
+  ({String description, int descLines, bool showDate}) _measureText({
+    required BoxConstraints constraints,
+    required String title,
+    required bool showTitle,
+    required bool showPrice,
+    required String price,
+    required String date,
+    required TextScaler textScaler,
+    required ui.TextDirection textDirection,
+  }) {
+    const gap = 4.0;
+    const dateGap = _dateGap;
+    final description =
+        stripTitleFromDescription(title, widget.description ?? '');
+
+    Size measure(String text, TextStyle style,
+        {int maxLines = 1, double maxWidth = double.infinity}) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        maxLines: maxLines,
+        ellipsis: '…',
+        textDirection: textDirection,
+        textScaler: textScaler,
+      )..layout(maxWidth: maxWidth);
+      final size = painter.size;
+      painter.dispose();
+      return size;
+    }
+
+    final width = constraints.maxWidth;
+    final titleHeight = showTitle
+        ? measure(title, EkbTypography.listingTitle,
+                    maxLines: 2, maxWidth: width)
+                .height +
+            gap
+        : 0.0;
+    final priceSize =
+        showPrice ? measure(price, EkbTypography.price) : Size.zero;
+    final dateSize =
+        date.isEmpty ? Size.zero : measure(date, EkbTypography.meta);
+    final showDate = date.isNotEmpty &&
+        (!showPrice || priceSize.width + dateGap + dateSize.width <= width);
+    final footerHeight = showPrice ? priceSize.height : dateSize.height;
+
+    var descLines = 0;
+    if (widget.showDescription && description.isNotEmpty) {
+      final lineHeight = measure('А', EkbTypography.listingDesc).height;
+      final free = constraints.maxHeight - titleHeight - footerHeight - gap;
+      descLines = (free / lineHeight).floor().clamp(0, showTitle ? 2 : 4);
+    }
+
+    return (
+      description: description,
+      descLines: descLines,
+      showDate: showDate,
     );
   }
 }
@@ -451,6 +533,32 @@ class EkbListingCardSkeleton extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _TopBadge extends StatelessWidget {
+  const _TopBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFC21A),
+        borderRadius: BorderRadius.circular(6),
+        boxShadow: const [
+          BoxShadow(color: Color(0x33000000), blurRadius: 4, offset: Offset(0, 1)),
+        ],
+      ),
+      child: Text(
+        'Топ',
+        style: EkbTypography.inter(
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+          color: EkbTypography.textPrimary,
+        ),
       ),
     );
   }

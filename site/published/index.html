@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EKBKG — объявление опубликовано</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1A56DB">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23E70002'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%23FFCC00'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --blue: #1A56DB; --blue-dark: #1341B0;
+    --green: #14894A; --green-bg: #E8F7EE;
+    --yellow-bg: #FFF6D6; --yellow-text: #3A2E00; --yellow-line: #F0DFA0; --yellow-ring: #E0B84A; --yellow-num: #9A6B00;
+    --text: #0F172A; --text2: #475569; --bg: #fff; --chip: #F3F3F3;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 480px; min-height: 100%; margin: 0 auto; display: flex; flex-direction: column; }
+  .top { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px 0; }
+  .lang { min-height: 44px; font-size: 14px; color: var(--blue); background: none; border: 0; padding: 6px 4px; cursor: pointer; }
+  .close {
+    width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--chip);
+    display: grid; place-items: center; cursor: pointer; color: var(--text); font-size: 22px; line-height: 1; text-decoration: none;
+  }
+  main { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 8px 20px 24px; text-align: center; }
+
+  .check {
+    width: 76px; height: 76px; border-radius: 50%; background: var(--green-bg);
+    display: grid; place-items: center; margin: 0 auto 14px;
+    animation: pop .65s cubic-bezier(.34, 1.56, .64, 1) both;
+  }
+  .check svg { width: 40px; height: 40px; }
+  @keyframes pop { from { transform: scale(0); } to { transform: scale(1); } }
+  h1 { font-size: 26px; line-height: 1.2; font-weight: 800; margin: 0; }
+  .reach { background: var(--blue); color: #fff; border-radius: 24px; padding: 24px 20px; margin-top: 28px; }
+  .reach .l { font-size: 15px; font-weight: 600; display: flex; justify-content: center; align-items: center; gap: 8px; }
+  .reach .l svg { width: 20px; height: 20px; flex: none; }
+  .reach .n { font-size: 40px; line-height: 1.05; font-weight: 800; margin-top: 8px; }
+
+  .boost { background: var(--yellow-bg); color: var(--yellow-text); border-radius: 24px; padding: 20px; margin-top: 14px; text-align: left; }
+  .boost h2 { font-size: 16px; font-weight: 800; margin: 0 0 16px; text-align: center; }
+  .row { display: flex; align-items: center; gap: 12px; font-size: 14px; line-height: 1.4; }
+  .row + .row { margin-top: 10px; }
+  .row[hidden] { display: none; }
+  .ico { width: 36px; height: 36px; border-radius: 12px; background: #fff; color: var(--blue); display: grid; place-items: center; flex: none; }
+  .ico svg { width: 18px; height: 18px; }
+  .row b { font-weight: 800; }
+  .sep { height: 1px; background: var(--yellow-line); margin: 16px 0; border: 0; }
+  .prog { display: flex; align-items: center; gap: 6px; }
+  .dot {
+    width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
+    font-weight: 800; font-size: 14px; background: #fff; color: var(--yellow-num); border: 2px solid var(--yellow-ring);
+    transition: background .25s, border-color .25s;
+  }
+  .dot svg { width: 18px; height: 18px; display: none; }
+  .dot.done { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .dot.done span { display: none; }
+  .dot.done svg { display: block; }
+  .cnt { margin-left: auto; padding-left: 8px; font-size: 16px; font-weight: 800; white-space: nowrap; }
+  @media (max-width: 400px) { .dot { width: 32px; height: 32px; font-size: 13px; } .prog { gap: 4px; } }
+  .done-msg { display: none; margin-top: 14px; text-align: center; font-weight: 700; color: var(--green); }
+  .boost.complete .done-msg { display: block; }
+
+  .bar { padding: 16px 20px calc(16px + env(safe-area-inset-bottom)); }
+  .share {
+    width: 100%; height: 58px; border: 0; border-radius: 18px; cursor: pointer;
+    background: var(--blue); color: #fff; font-family: inherit; font-size: 17px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+  }
+  .share:active { background: var(--blue-dark); }
+  .share svg { width: 20px; height: 20px; }
+  .toast {
+    position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
+    background: rgba(15,23,42,.92); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px;
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: 90vw; text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  @media (prefers-reduced-motion: reduce) { .check { animation: none; } .dot, .toast { transition: none; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="top">
+    <button class="lang" id="lang" type="button"></button>
+    <a class="close" id="close" href="/app" aria-label="Закрыть">&times;</a>
+  </div>
+
+  <main>
+    <div class="check" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#14894A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+    </div>
+    <h1 data-t="title"></h1>
+
+    <section class="reach">
+      <div class="l">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span data-t="reachLabel"></span>
+      </div>
+      <div class="n" id="reach"></div>
+    </section>
+
+    <section class="boost" id="boost">
+      <h2 data-t="boostTitle"></h2>
+      <div class="row">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></div>
+        <div id="rowTop"></div>
+      </div>
+      <div class="row" id="notice" hidden>
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 01-3.4 0"/></svg></div>
+        <div id="noticeText"></div>
+      </div>
+      <hr class="sep">
+      <div class="prog" id="prog" role="progressbar" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0"></div>
+      <div class="done-msg" data-t="doneMsg"></div>
+    </section>
+  </main>
+
+  <div class="bar">
+    <button class="share" id="share" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+      <span data-t="shareBtn"></span>
+    </button>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  // Адрес: /published/?id=<uuid>&title=...&price=...&category=Квартиры&reach=1500&lang=ru
+  var Q = new URLSearchParams(location.search);
+  var NEED = 5;                 // друзей для «поднятия»
+  var COOLDOWN = 5000;          // мс между засчитанными отправками
+  var APP_LINK = 'https://ekbkyrgyz.site/app';
+  var REACH = Math.max(0, parseInt(Q.get('reach'), 10) || 1500);   // «1500+»
+
+  var T = {
+    ru: {
+      lang: 'Кыргызча', close: 'Закрыть',
+      title: 'Объявление опубликовано!',
+      reachLabel: 'Ваше объявление увидят',
+      reachNum: function (n) { return n + '+ человек'; },
+      notice: function (c) { return 'отправим ваше объявление уведомлением всем, кто ищет <b>«' + c + '»</b>'; },
+      boostTitle: 'Отправьте 5 друзьям — и мы:',
+      rowTop: 'поставим объявление <b>на первое место</b> в ленте',
+      of: function (a, b) { return a + ' из ' + b; },
+      doneMsg: 'Готово! Спасибо, что поделились',
+      shareBtn: 'Поделиться с друзьями',
+      copied: 'Текст скопирован — отправьте его друзьям',
+      shareText: function (title, price, link) {
+        var head = title ? (price ? title + ' — ' + price : title) : 'Объявление на EKBKG';
+        return head + '\n' + link;
+      }
+    },
+    ky: {
+      lang: 'Русский', close: 'Жабуу',
+      title: 'Жарнама жарыяланды!',
+      reachLabel: 'Жарнамаңызды көрүшөт',
+      reachNum: function (n) { return n + '+ адам'; },
+      boostTitle: '5 досуңузга жөнөтүңүз — биз:',
+      notice: function (c) { return '<b>«' + c + '»</b> издеп жаткандарга жарнамаңызды уведомление кылып жөнөтөбүз'; },
+      rowTop: 'жарнамаңызды лентада <b>биринчи орунга</b> коёбуз',
+      of: function (a, b) { return a + ' / ' + b; },
+      doneMsg: 'Даяр! Бөлүшкөнүңүз үчүн рахмат',
+      shareBtn: 'Достор менен бөлүшүү',
+      copied: 'Текст көчүрүлдү — досторуңузга жөнөтүңүз',
+      shareText: function (title, price, link) {
+        var head = title ? (price ? title + ' — ' + price : title) : 'EKBKG\'де жарнама';
+        return head + '\n' + link;
+      }
+    }
+  };
+
+  var lang = 'ru';
+  try {
+    var saved = localStorage.getItem('ekbkg_lang');
+    if (saved === 'ru' || saved === 'ky') lang = saved;
+  } catch (e) {}
+  var qLang = Q.get('lang');
+  if (qLang === 'ru' || qLang === 'ky') lang = qLang;
+
+  var id = (Q.get('id') || '').trim();
+  var title = (Q.get('title') || '').trim();
+  var price = (Q.get('price') || '').trim();
+  var category = (Q.get('category') || '').split(' · ')[0].trim();
+  var storeKey = 'ekbkg_boost_' + (id || 'x');
+  var sent = 0, lastAt = 0;
+  try {
+    sent = Math.min(NEED, parseInt(localStorage.getItem(storeKey), 10) || 0);
+    lastAt = parseInt(localStorage.getItem(storeKey + '_at'), 10) || 0;
+  } catch (e) {}
+
+  function t(k) { return T[lang][k]; }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function el(i) { return document.getElementById(i); }
+
+  var CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+  function render() {
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-t]').forEach(function (n) { n.textContent = t(n.getAttribute('data-t')); });
+    el('lang').textContent = t('lang');
+    el('close').setAttribute('aria-label', t('close'));
+    el('reach').textContent = t('reachNum')(REACH.toLocaleString('ru-RU').replace(/\s/g, '\u00A0'));
+    el('rowTop').innerHTML = t('rowTop');
+    el('notice').hidden = !category;
+    el('noticeText').innerHTML = category ? t('notice')(esc(category)) : '';
+    var dots = '';
+    for (var n = 1; n <= NEED; n++) {
+      dots += '<div class="dot' + (n <= sent ? ' done' : '') + '"><span>' + n + '</span>' + CHECK + '</div>';
+    }
+    el('prog').innerHTML = dots + '<div class="cnt">' + esc(t('of')(sent, NEED)) + '</div>';
+    el('prog').setAttribute('aria-valuenow', sent);
+    el('boost').classList.toggle('complete', sent >= NEED);
+    document.title = 'EKBKG — ' + t('title');
+  }
+
+  var toastTimer;
+  function toast(msg) {
+    var n = el('toast');
+    n.textContent = msg; n.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { n.classList.remove('show'); }, 2600);
+  }
+
+  // Засчитываем отправку, если окно «Поделиться» не отменили и прошло
+  // достаточно времени с прошлой (как в приложении, boost_shares.dart).
+  function count() {
+    var now = Date.now();
+    if (sent >= NEED || (lastAt && now - lastAt < COOLDOWN)) return;
+    sent++; lastAt = now;
+    try {
+      localStorage.setItem(storeKey, String(sent));
+      localStorage.setItem(storeKey + '_at', String(lastAt));
+    } catch (e) {}
+    render();
+    // TODO: когда сервер начнёт считать открытия ссылок — при sent >= NEED
+    // отправить запрос на подъём объявления и рассылку уведомлений.
+  }
+
+  var busy = false;
+  el('share').addEventListener('click', function () {
+    if (busy) return;
+    busy = true;
+    var link = APP_LINK;
+    var text = t('shareText')(title, price, link);
+    var done = function () { busy = false; };
+    if (navigator.share) {
+      navigator.share({ text: text }).then(function () { count(); done(); }, function () { done(); });
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast(t('copied')); count(); done(); }, done);
+    } else {
+      window.prompt('', text); done();
+    }
+  });
+
+  el('lang').addEventListener('click', function () {
+    lang = lang === 'ru' ? 'ky' : 'ru';
+    try { localStorage.setItem('ekbkg_lang', lang); } catch (e) {}
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

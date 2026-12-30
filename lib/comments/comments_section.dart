@@ -30,7 +30,7 @@ class _CommentsSectionState extends State<CommentsSection> {
   @override
   void initState() {
     super.initState();
-    _future = CommentsService.load(widget.listingId);
+    _future = CommentsService.load(widget.listingId, limit: 51);
     CommentsService.revision.addListener(_reload);
     ModerationService.revision.addListener(_reload);
   }
@@ -44,18 +44,21 @@ class _CommentsSectionState extends State<CommentsSection> {
 
   void _reload() {
     if (!mounted) return;
-    setState(() => _future = CommentsService.load(widget.listingId));
+    setState(() {
+      _future = CommentsService.load(widget.listingId, limit: 51);
+    });
   }
 
   String _t(String ru, String ky) =>
       FFLocalizations.of(context).getVariableText(ruText: ru, kyText: ky);
 
-  void _openAll({bool write = false}) {
+  void _openAll({bool write = false, ListingComment? replyTo}) {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => CommentsPage(
         listingId: widget.listingId,
         sellerId: widget.sellerId,
-        autofocus: write,
+        autofocus: write || replyTo != null,
+        replyTo: replyTo,
       ),
     ));
   }
@@ -69,7 +72,7 @@ class _CommentsSectionState extends State<CommentsSection> {
         if (snapshot.hasError) return const SizedBox.shrink();
         final list = snapshot.data ?? const <ListingComment>[];
         final loading = !snapshot.hasData;
-        final more = list.length >= 50 ? '50+' : '${list.length}';
+        final more = list.length > 50 ? '50+' : '${list.length}';
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -119,6 +122,9 @@ class _CommentsSectionState extends State<CommentsSection> {
                   sellerId: widget.sellerId,
                   // Удаление и блокировку блок и так ловит через revision.
                   maxLines: 3,
+                  onReply: () => _openAll(replyTo: c),
+                  replyToName: replyNameFor(
+                      context, c, {for (final x in list) x.id: x}),
                 ),
             const SizedBox(height: 6),
             SizedBox(

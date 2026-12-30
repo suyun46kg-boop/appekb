@@ -3,6 +3,7 @@ import '/auth/phone_input.dart';
 import '/auth/supabase_auth/auth_util.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
+import '/services/analytics_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -33,6 +34,7 @@ class _AvtoryzasiaWidgetState extends State<AvtoryzasiaWidget> {
   void initState() {
     super.initState();
     _model = createModel(context, () => AvtoryzasiaModel());
+    AnalyticsService.track('auth_start', {'method': 'login'});
 
     _model.emailTextController ??= TextEditingController();
     _model.textFieldFocusNode1 ??= FocusNode();
@@ -59,6 +61,10 @@ class _AvtoryzasiaWidgetState extends State<AvtoryzasiaWidget> {
   Future<void> _onLogin() async {
     if (_submitting) return;
     if (!_formValid) {
+      AnalyticsService.track('auth_error', {
+        'method': 'login',
+        'reason': _phoneValid ? 'form_password' : 'form_phone',
+      });
       safeSetState(() => _showErrors = true);
       (_phoneValid ? _passwordKey : _phoneKey).currentState?.shake();
       return;

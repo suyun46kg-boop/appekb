@@ -110,7 +110,6 @@ class Searchpage22Model extends FlutterFlowModel<Searchpage22Widget> {
     filterCity = null;
     filterCategoryId = null;
     filterCategoryName = null;
-    sort = SearchSort.relevance;
   }
 
   /// Removes characters that would break a PostgREST `or(...)` filter string
