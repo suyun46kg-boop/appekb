@@ -1,5 +1,6 @@
 import '/dbdd/category_block_background.dart';
 import '/components/ekb_listing_card.dart';
+import '/components/subscribe_button.dart';
 import '/backend/api_requests/api_calls.dart';
 import '/backend/category_utils.dart';
 import '/backend/supabase/supabase.dart';
@@ -144,97 +145,55 @@ class _TovarypocategoyWidgetState extends State<TovarypocategoyWidget> {
     final topPad = MediaQuery.paddingOf(context).top;
 
     return EkbAppBarBackground(
-      padding: EdgeInsets.fromLTRB(4, topPad + 8, _pageHPad, 16),
+      padding: EdgeInsets.fromLTRB(_pageHPad, topPad + 8, _pageHPad, 16),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: EkbBreakpoints.maxHeaderWidth),
           child: SizedBox(
             height: 48,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 16),
-                    child: InkWell(
-                      onTap: () => context.safePop(),
-                      borderRadius: BorderRadius.circular(999),
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.arrow_back_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ),
+            // Название — по центру экрана; длинное само сдвигается левее,
+            // чтобы не залезть под кнопку подписки.
+            child: NavigationToolbar(
+              middleSpacing: 10,
+              leading: Center(
+                widthFactor: 1,
+                child: InkWell(
+                  onTap: () => context.safePop(),
+                  borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.15),
+                      shape: BoxShape.circle,
                     ),
-                  ),
-                ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Tooltip(
-                    message: _subscribed
-                        ? FFLocalizations.of(context).getVariableText(
-                            ruText: 'Отписаться',
-                            kyText: 'Жазылууну токтотуу',
-                          )
-                        : FFLocalizations.of(context).getVariableText(
-                            ruText: 'Подписаться',
-                            kyText: 'Жазылуу',
-                          ),
-                    child: InkWell(
-                      onTap: _toggleSubscription,
-                      borderRadius: BorderRadius.circular(999),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        width: 36,
-                        height: 36,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: Colors.white
-                              .withValues(alpha: _subscribed ? 0.28 : 0.15),
-                          shape: BoxShape.circle,
-                        ),
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 200),
-                          transitionBuilder: (child, anim) =>
-                              ScaleTransition(scale: anim, child: child),
-                          child: Icon(
-                            _subscribed
-                                ? Icons.notifications_active_rounded
-                                : Icons.notifications_none_rounded,
-                            key: ValueKey(_subscribed),
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 48),
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.inter(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
+                    child: const Icon(
+                      Icons.arrow_back_rounded,
                       color: Colors.white,
-                      letterSpacing: -0.2,
+                      size: 20,
                     ),
                   ),
                 ),
-              ],
+              ),
+              middle: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              trailing: Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: SubscribeButton(
+                  subscribed: _subscribed,
+                  onTap: _toggleSubscription,
+                ),
+              ),
             ),
           ),
         ),

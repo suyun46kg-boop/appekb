@@ -1,9 +1,9 @@
 import '/dbdd/category_block_background.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/theme/ekb_breakpoints.dart';
+import '/theme/ekb_typography.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '/services/category_subscriptions.dart';
 import '/services/push_notification_service.dart';
 
@@ -23,7 +23,9 @@ class _NotificationSettingsWidgetState
   static const _blue = Color(0xFF1A56DB);
   static const _text = Color(0xFF0F172A);
   static const _text2 = Color(0xFF475569);
-  static const _divider = Color(0xFFEEF1F6);
+  static const _border = Color(0xFFE5E9F0);
+  static const _selectedBg = Color(0xFFEFF5FF);
+  static const _selectedBorder = Color(0xFFBFD4FB);
   static const _pageHPad = 20.0;
 
   /// (id категории, картинка, ключ перевода названия).
@@ -39,17 +41,53 @@ class _NotificationSettingsWidgetState
   ];
 
   final Set<int> _selected = {};
+  bool _loaded = false;
+
+  /// null — ещё не знаем: плашку не показываем, чтобы не мигала.
+  bool? _notificationsOn;
+  bool _enabling = false;
+
+  /// При включении категории системный запрос показываем один раз за визит.
+  bool _askedOnToggle = false;
+
+  /// Записи идут по очереди: каждая читает и меняет один и тот же список.
+  Future<void> _writes = Future.value();
+
+  late final AppLifecycleListener _lifecycle;
+
+  bool get _allOn => _selected.length == _categories.length;
 
   @override
   void initState() {
     super.initState();
+    // Вернулись из настроек телефона — плашка должна исчезнуть сама.
+    _lifecycle = AppLifecycleListener(onResume: _refreshPermission);
     _loadSelected();
+    _refreshPermission();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   Future<void> _loadSelected() async {
     final ids = await CategorySubscriptions.load();
     if (!mounted) return;
-    setState(() => _selected.addAll(ids));
+    setState(() {
+      // Только категории из списка: остальные подписки не трогаем.
+      _selected.addAll(
+        _categories.map((c) => c.$1).where(ids.contains),
+      );
+      _loaded = true;
+    });
+  }
+
+  Future<void> _refreshPermission() async {
+    final on = await PushNotificationService.isPermissionGranted();
+    if (!mounted) return;
+    setState(() => _notificationsOn = on);
   }
 
   String _t(String ru, String ky) =>
@@ -62,38 +100,46 @@ class _NotificationSettingsWidgetState
   }
 
   void _toggle(int id) {
+    if (!_loaded) return;
     HapticFeedback.selectionClick();
-    setState(() {
-      if (!_selected.remove(id)) _selected.add(id);
-    });
+    final on = !_selected.contains(id);
+    setState(() => on ? _selected.add(id) : _selected.remove(id));
+    _writes = _writes
+        .then((_) => CategorySubscriptions.toggle(id, subscribed: on));
+    if (on) _askPermissionOnce();
   }
 
-  /// Защита от двойного «Сохранить» (второй safePop уводил на Главную).
-  bool _saving = false;
-
-  Future<void> _save() async {
-    if (_saving) return;
-    _saving = true;
-    try {
-      // Оставляем подписки на категории, которых нет в этом списке.
-      final known = _categories.map((c) => c.$1).toSet();
+  void _toggleAll() {
+    if (!_loaded) return;
+    HapticFeedback.selectionClick();
+    final known = _categories.map((c) => c.$1).toSet();
+    final on = !_allOn;
+    setState(() => on ? _selected.addAll(known) : _selected.clear());
+    _writes = _writes.then((_) async {
+      // Подписки на категории, которых нет в этом списке, сохраняем.
       final others = (await CategorySubscriptions.load()).difference(known);
-      await CategorySubscriptions.save({...others, ..._selected});
-      // Подписка без разрешения на уведомления ничего не даёт — спросим.
-      if (_selected.isNotEmpty &&
-          !await PushNotificationService.isPermissionGranted()) {
-        await PushNotificationService.requestPermission();
-      }
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_t('Настройки сохранены', 'Жөндөөлөр сакталды')),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      context.safePop();
+      await CategorySubscriptions.save({...others, if (on) ...known});
+    });
+    if (on) _askPermissionOnce();
+  }
+
+  /// Подписка без разрешения на уведомления ничего не даёт — спросим.
+  /// В настройки телефона отсюда не уводим, для этого есть плашка.
+  Future<void> _askPermissionOnce() async {
+    if (_askedOnToggle || _enabling || _notificationsOn != false) return;
+    _askedOnToggle = true;
+    await PushNotificationService.requestPermission(openSettings: false);
+    await _refreshPermission();
+  }
+
+  Future<void> _enableNotifications() async {
+    if (_enabling) return;
+    setState(() => _enabling = true);
+    try {
+      await PushNotificationService.enableNotifications();
+      await _refreshPermission();
     } finally {
-      _saving = false;
+      if (mounted) setState(() => _enabling = false);
     }
   }
 
@@ -133,12 +179,14 @@ class _NotificationSettingsWidgetState
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Text(
-                    _t('Уведомления', 'Билдирмелер'),
-                    style: GoogleFonts.inter(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
+                  Expanded(
+                    child: Text(
+                      _t('Уведомления', 'Билдирмелер'),
+                      style: EkbTypography.inter(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ],
@@ -146,10 +194,10 @@ class _NotificationSettingsWidgetState
               const SizedBox(height: 16),
               Text(
                 _t(
-                  'Включите категории, которые вам важны',
-                  'Сиз үчүн маанилүү категорияларды күйгүзүңүз',
+                  'Выберите, что вам важно. О новых объявлениях сообщим сразу.',
+                  'Сизге маанилүүсүн тандаңыз. Жаңы жарыялар чыкса, дароо кабарлайбыз.',
                 ),
-                style: GoogleFonts.inter(
+                style: EkbTypography.inter(
                   fontSize: 14,
                   color: Colors.white.withValues(alpha: 0.85),
                   height: 1.5,
@@ -162,116 +210,168 @@ class _NotificationSettingsWidgetState
     );
   }
 
-  Widget _row(int index) {
-    final (id, asset, nameKey) = _categories[index];
-    final on = _selected.contains(id);
-    final isLast = index == _categories.length - 1;
-
-    return InkWell(
-      onTap: () => _toggle(id),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          border:
-              isLast ? null : const Border(bottom: BorderSide(color: _divider)),
-        ),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Container(
-                width: 48,
-                height: 48,
-                color: const Color(0xFFF5F5F7),
-                child: Image.asset(asset, fit: BoxFit.cover),
+  /// Уведомления запрещены в телефоне: без этого выбор категорий не работает.
+  Widget _permissionBanner() {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7E6),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFFFE0A3)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.notifications_off_rounded,
+                color: Color(0xFFB45309),
+                size: 24,
               ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                _categoryName(nameKey),
-                style: GoogleFonts.inter(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: _text,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _t('Уведомления выключены', 'Билдирмелер өчүк'),
+                      style: EkbTypography.inter(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: _text,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _t(
+                        'Разрешите их, иначе новые объявления не придут.',
+                        'Уруксат бериңиз, болбосо жаңы жарыялар келбейт.',
+                      ),
+                      style: EkbTypography.inter(
+                        fontSize: 13,
+                        height: 1.4,
+                        color: _text2,
+                      ),
+                    ),
+                  ],
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _enabling ? null : _enableNotifications,
+              style: FilledButton.styleFrom(
+                backgroundColor: _blue,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, 46),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                textStyle: EkbTypography.inter(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: Text(_t('Включить', 'Күйгүзүү')),
             ),
-            Switch.adaptive(
-              value: on,
-              activeTrackColor: _blue,
-              onChanged: (_) => _toggle(id),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _bottomBar() {
+  Widget _summary() {
     final count = _selected.length;
     final total = _categories.length;
-
-    return Container(
-      padding: EdgeInsets.fromLTRB(
-        _pageHPad,
-        12,
-        _pageHPad,
-        12 + MediaQuery.paddingOf(context).bottom,
-      ),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.06),
-            blurRadius: 24,
-            offset: const Offset(0, -8),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              _t('Включено $count из $total', '$total ичинен $count күйүк'),
+              style: EkbTypography.inter(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: _text2,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: _loaded ? _toggleAll : null,
+            style: TextButton.styleFrom(
+              foregroundColor: _blue,
+              textStyle: EkbTypography.inter(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            child: Text(
+              _allOn
+                  ? _t('Выключить все', 'Баарын өчүрүү')
+                  : _t('Включить все', 'Баарын күйгүзүү'),
+            ),
           ),
         ],
       ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints:
-              const BoxConstraints(maxWidth: EkbBreakpoints.maxFormWidth),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                count > 0
-                    ? _t('Включено категорий: $count из $total',
-                        'Күйгүзүлгөн категориялар: $count / $total')
-                    : _t('Ни одна категория не включена',
-                        'Бир да категория күйгүзүлгөн жок'),
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: _text2,
-                ),
+    );
+  }
+
+  Widget _row(int index) {
+    final (id, asset, nameKey) = _categories[index];
+    final on = _selected.contains(id);
+    final radius = BorderRadius.circular(18);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: MergeSemantics(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _toggle(id),
+            borderRadius: radius,
+            child: Ink(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: on ? _selectedBg : Colors.white,
+                borderRadius: radius,
+                border: Border.all(color: on ? _selectedBorder : _border),
               ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                height: 54,
-                child: ElevatedButton(
-                  onPressed: _save,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _text,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      width: 52,
+                      height: 52,
+                      color: const Color(0xFFF5F5F7),
+                      child: Image.asset(asset, fit: BoxFit.cover),
                     ),
                   ),
-                  child: Text(
-                    _t('Готово', 'Даяр'),
-                    style: GoogleFonts.inter(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      _categoryName(nameKey),
+                      style: EkbTypography.inter(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: _text,
+                      ),
                     ),
                   ),
-                ),
+                  Switch.adaptive(
+                    value: on,
+                    activeTrackColor: _blue,
+                    onChanged: (_) => _toggle(id),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -282,36 +382,33 @@ class _NotificationSettingsWidgetState
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-      body: Column(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                children: [
-                  _header(context),
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                          maxWidth: EkbBreakpoints.maxFormWidth),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                            _pageHPad, 12, _pageHPad, 16),
-                        child: Column(
-                          children: [
-                            for (var i = 0; i < _categories.length; i++)
-                              _row(i),
-                          ],
-                        ),
-                      ),
-                    ),
+      body: SingleChildScrollView(
+        child: Column(
+          children: [
+            _header(context),
+            Center(
+              child: ConstrainedBox(
+                constraints:
+                    const BoxConstraints(maxWidth: EkbBreakpoints.maxFormWidth),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    _pageHPad,
+                    16,
+                    _pageHPad,
+                    16 + MediaQuery.paddingOf(context).bottom,
                   ),
-                ],
+                  child: Column(
+                    children: [
+                      if (_notificationsOn == false) _permissionBanner(),
+                      _summary(),
+                      for (var i = 0; i < _categories.length; i++) _row(i),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
-          _bottomBar(),
-        ],
+          ],
+        ),
       ),
     );
   }

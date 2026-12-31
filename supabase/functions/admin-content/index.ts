@@ -290,7 +290,7 @@ Deno.serve(async (req) => {
         return jsonResponse({ items: data ?? [] });
       }
 
-      // Sabr AI: выбор провайдера/модели без редеплоя (sabr_config.llm_settings).
+      // Dos Ai: выбор провайдера/модели без редеплоя (sabr_config.llm_settings).
       case 'get_llm_settings': {
         const { data, error } = await supabase
           .from('sabr_config')

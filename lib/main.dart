@@ -23,6 +23,7 @@ import 'services/analytics_service.dart';
 import 'services/app_update_service.dart';
 import 'services/crash_reporting.dart';
 import 'services/feed_cache.dart';
+import 'services/notifications_feed.dart';
 import 'services/push_notification_service.dart';
 import 'theme/ekb_breakpoints.dart';
 
@@ -131,6 +132,7 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _schedulePermissionPrompt();
+      unawaited(NotificationsFeed.refresh());
     } else if (state == AppLifecycleState.paused) {
       _permissionTimer?.cancel();
     }
@@ -260,6 +262,8 @@ class NavBarPageState extends State<NavBarPage> {
       _currentPageName = requested;
     }
     _currentPage = widget.page;
+    // Точка на колокольчике; сама лента не обновляется чаще раза в 2 минуты.
+    unawaited(NotificationsFeed.refresh());
   }
 
   Widget _createTab(int index) {
@@ -361,36 +365,53 @@ class NavBarPageState extends State<NavBarPage> {
     }
   }
 
+  /// Экран уведомлений открывается поверх, поэтому текущая вкладка и
+  /// незаконченная форма объявления сохраняются. Поиск — со строки на главной.
+  void _openNotifications(BuildContext context) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    context.pushNamed(NotificationsWidget.routeName);
+  }
+
+  Widget _withDot(Widget Function(bool hasNew) build) =>
+      ValueListenableBuilder<bool>(
+        valueListenable: NotificationsFeed.hasNew,
+        builder: (_, hasNew, __) => build(hasNew),
+      );
+
   Widget _buildBottomNav(BuildContext context, int currentIndex) {
-    return EkbBottomNavBar(
+    return _withDot((hasNew) => EkbBottomNavBar(
       currentIndex: currentIndex,
       homeLabel: FFLocalizations.of(context).getText('528yx56i' /* Главная */),
-      searchLabel: FFLocalizations.of(context).getText('6pwnu7xf' /* Найти */),
+      notificationsLabel: FFLocalizations.of(context)
+          .getVariableText(ruText: 'Уведомления', kyText: 'Билдирмелер'),
       createLabel: FFLocalizations.of(context).getText('c5j5d6pi' /* Объявление */),
       listingsLabel: FFLocalizations.of(context).getText('favnavlbl' /* Нравится */),
       profileLabel: FFLocalizations.of(context).getText('wg3pzmio' /* Профиль */),
       onHomeTap: () => _switchTab(0),
-      onSearchTap: () => _switchTab(1),
+      onNotificationsTap: () => _openNotifications(context),
       onCreateTap: () => _openCreateListingFlow(context),
       onListingsTap: () => _switchTab(2),
       onProfileTap: () => _switchTab(3),
-    );
+      notificationsDot: hasNew,
+    ));
   }
 
   Widget _buildNavigationRail(BuildContext context, int currentIndex) {
-    return EkbNavigationRail(
+    return _withDot((hasNew) => EkbNavigationRail(
       currentIndex: currentIndex,
       homeLabel: FFLocalizations.of(context).getText('528yx56i' /* Главная */),
-      searchLabel: FFLocalizations.of(context).getText('6pwnu7xf' /* Найти */),
+      notificationsLabel: FFLocalizations.of(context)
+          .getVariableText(ruText: 'Уведомления', kyText: 'Билдирмелер'),
       createLabel: FFLocalizations.of(context).getText('c5j5d6pi' /* Объявление */),
       listingsLabel: FFLocalizations.of(context).getText('favnavlbl' /* Нравится */),
       profileLabel: FFLocalizations.of(context).getText('wg3pzmio' /* Профиль */),
       onHomeTap: () => _switchTab(0),
-      onSearchTap: () => _switchTab(1),
+      onNotificationsTap: () => _openNotifications(context),
       onCreateTap: () => _openCreateListingFlow(context),
       onListingsTap: () => _switchTab(2),
       onProfileTap: () => _switchTab(3),
-    );
+      notificationsDot: hasNew,
+    ));
   }
 
   @override

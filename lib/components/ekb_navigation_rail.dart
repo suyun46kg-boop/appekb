@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '/components/ekbkg_logo.dart';
+import '/components/nav_label.dart';
 import '/theme/ekb_typography.dart';
 
 /// Adaptive Navigation Rail for tablet screens (>= 720 dp).
@@ -10,28 +11,32 @@ class EkbNavigationRail extends StatelessWidget {
     super.key,
     required this.currentIndex,
     required this.onHomeTap,
-    required this.onSearchTap,
+    required this.onNotificationsTap,
     required this.onCreateTap,
     required this.onListingsTap,
     required this.onProfileTap,
     required this.homeLabel,
-    required this.searchLabel,
+    required this.notificationsLabel,
     required this.createLabel,
     required this.listingsLabel,
     required this.profileLabel,
+    this.notificationsDot = false,
   });
 
   final int currentIndex;
   final VoidCallback onHomeTap;
-  final VoidCallback onSearchTap;
+  final VoidCallback onNotificationsTap;
   final VoidCallback onCreateTap;
   final VoidCallback onListingsTap;
   final VoidCallback onProfileTap;
   final String homeLabel;
-  final String searchLabel;
+  final String notificationsLabel;
   final String createLabel;
   final String listingsLabel;
   final String profileLabel;
+
+  /// Красная точка: есть непросмотренные уведомления.
+  final bool notificationsDot;
 
   static const _activeBlue = Color(0xFF1A56DB);
   static const _headerBlue = Color(0xFF2450E8);
@@ -93,11 +98,13 @@ class EkbNavigationRail extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             _RailItem(
-              active: currentIndex == 1,
-              icon: Icons.search_rounded,
-              activeIcon: Icons.search_rounded,
-              label: searchLabel,
-              onTap: onSearchTap,
+              // Открывает отдельный экран, а не вкладку.
+              active: false,
+              icon: Icons.notifications_none_rounded,
+              activeIcon: Icons.notifications_rounded,
+              label: notificationsLabel,
+              dot: notificationsDot,
+              onTap: onNotificationsTap,
             ),
             const SizedBox(height: 16),
             // Prominent Create Ad Action Button
@@ -139,9 +146,11 @@ class _RailItem extends StatelessWidget {
     required this.activeIcon,
     required this.label,
     required this.onTap,
+    this.dot = false,
   });
 
   final bool active;
+  final bool dot;
   final IconData icon;
   final IconData activeIcon;
   final String label;
@@ -177,17 +186,17 @@ class _RailItem extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  active ? activeIcon : icon,
-                  size: 26,
-                  color: color,
+                NavDot(
+                  visible: dot,
+                  child: Icon(
+                    active ? activeIcon : icon,
+                    size: 26,
+                    color: color,
+                  ),
                 ),
                 const SizedBox(height: 4),
-                Text(
+                NavLabel(
                   label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
                   style: EkbTypography.navLabel.copyWith(
                     fontSize: 11,
                     fontWeight: active ? FontWeight.w700 : FontWeight.w600,

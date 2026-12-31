@@ -221,6 +221,11 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
                     page: DbddWidget(),
                   )),
         FFRoute(
+            name: NotificationsWidget.routeName,
+            path: NotificationsWidget.routePath,
+            builder: (context, params) => const NotificationsWidget(),
+        ),
+        FFRoute(
             name: NotificationSettingsWidget.routeName,
             path: NotificationSettingsWidget.routePath,
             builder: (context, params) => const NotificationSettingsWidget(),

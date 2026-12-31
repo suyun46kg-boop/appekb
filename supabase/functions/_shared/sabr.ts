@@ -114,6 +114,18 @@ export async function districtIdSet(supabase: SupabaseClient): Promise<Set<strin
   return new Set((data ?? []).map((r) => r.id as string));
 }
 
+export type DistrictNames = Map<string, { ru: string; ky: string }>;
+
+export async function loadDistricts(supabase: SupabaseClient): Promise<DistrictNames> {
+  const { data } = await supabase.from('sabr_districts').select('id, name_ru, name_ky');
+  return new Map(
+    (data ?? []).map((r) => [
+      r.id as string,
+      { ru: r.name_ru as string, ky: (r.name_ky || r.name_ru) as string },
+    ]),
+  );
+}
+
 export async function parseListingText(
   title: string,
   description: string,

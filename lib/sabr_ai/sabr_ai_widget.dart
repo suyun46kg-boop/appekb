@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -41,15 +40,15 @@ enum _Status { thinking, ready, failed }
 
 /// Один обмен: сообщение человека и ответ под ним.
 class _Turn {
-  _Turn(this.userText, this.query) : askedDistrict = query.district;
+  _Turn(this.userText, this.query, {this.wholeCityRequest});
 
   final String userText;
 
   /// Меняется чипами под ответом.
   SabrQuery query;
 
-  /// Район из сообщения — чтобы чип «Весь город» можно было выключить.
-  final SabrDistrict? askedDistrict;
+  /// Нажали «Весь город»: этот текст уходит серверу вместо [userText].
+  final String? wholeCityRequest;
 
   final GlobalKey key = GlobalKey();
   _Status status = _Status.thinking;
@@ -57,6 +56,24 @@ class _Turn {
   SabrResults results = const SabrResults(items: []);
   List<int> presets = const [];
   List<String> paragraphs = const [];
+
+  /// Над кнопками «Квартира / Комната / Койка» нужна строка с вопросом.
+  bool askAbove = false;
+
+  /// Ответ готов: вопрос о типе жилья переносим из текста к кнопкам.
+  void setReply(List<String> reply) {
+    paragraphs = reply;
+    askAbove = false;
+    if (query.topic != SabrTopic.housing ||
+        query.housingType != null ||
+        results.items.isEmpty) {
+      return;
+    }
+    final short = SabrSpeech.withoutTypeQuestion(reply);
+    if (short != null) paragraphs = short;
+    // Весь ответ — один этот вопрос: второй раз не спрашиваем.
+    askAbove = short != null || !reply.last.trimRight().endsWith('?');
+  }
 
   /// true — нет LLM / сервер; показываем «технические причины», не правила телефона.
   bool llmDown = false;
@@ -66,6 +83,9 @@ class _Turn {
 
   /// Человек просто общался: карточки и фильтры не показываем.
   bool chatOnly = false;
+
+  /// Выдачу сузили чипом под ответом.
+  bool refined = false;
 
   /// Сколько карточек показано.
   int visible = _pageSize;
@@ -149,10 +169,14 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
   }
 
   /// [query] — готовый запрос (кнопка уточнения); иначе разбираем [text].
-  void _ask(String text, {SabrQuery? query}) {
+  void _ask(String text, {SabrQuery? query, String? wholeCityRequest}) {
     if (_busy) return;
     final previous = _turns.isEmpty ? null : _turns.last.query;
-    final turn = _Turn(text, query ?? parseSabrQuery(text, previous: previous));
+    final turn = _Turn(
+      text,
+      query ?? parseSabrQuery(text, previous: previous),
+      wholeCityRequest: wholeCityRequest,
+    );
     _inputFocus.unfocus();
     setState(() => _turns.add(turn));
     // Вопрос уезжает к верху экрана — ответ появляется под ним.
@@ -170,12 +194,49 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
     _answer(turn);
   }
 
+  /// «Весь город» — новый поиск: в прошлом ответе других районов может не быть.
+  void _askWholeCity(SabrQuery query) {
+    final district = query.district;
+    if (district == null) return;
+    HapticFeedback.selectionClick();
+    _ask(
+      _speech.wholeCity,
+      query: SabrQuery(
+        topic: query.topic,
+        housingType: query.housingType,
+        maxPrice: query.maxPrice,
+        // Район мог остаться и в словах поиска.
+        terms: [
+          for (final term in query.terms)
+            if (!district.mentionedIn(sabrNormalize(term))) term,
+        ],
+        offerOrSeek: query.offerOrSeek,
+        forWhom: query.forWhom,
+      ),
+      wholeCityRequest: _speech.housingRequest(query.housingType),
+    );
+  }
+
+  /// Не дождались: убираем вопрос, текст возвращаем в поле. Поздний ответ
+  /// сервера отбросит [_isStale].
+  void _cancel(_Turn turn) {
+    HapticFeedback.selectionClick();
+    setState(() => _turns.remove(turn));
+    if (turn.wholeCityRequest == null && _input.text.trim().isEmpty) {
+      _input.text = turn.userText;
+      _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    }
+  }
+
+  bool _isStale(_Turn turn, int chat) =>
+      !mounted || chat != _chat || !_turns.contains(turn);
+
   Future<void> _answer(_Turn turn) async {
     final chat = _chat;
     // Прод: только серверный агент. Без агента — «никто», без правил телефона.
     // Тесты (кастомный loadPool) — по-прежнему on-device.
     final useServer = kSabrServerEnabled && !_isTestPool;
-    debugPrint('sabr ai useServer=$useServer');
+    debugPrint('dos ai useServer=$useServer');
     if (useServer) {
       try {
         await Future.wait([
@@ -184,8 +245,8 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
         ]);
         return;
       } catch (e, st) {
-        debugPrint('sabr ai server failed (no on-device fallback): $e\n$st');
-        if (!mounted || chat != _chat) return;
+        debugPrint('dos ai server failed (no on-device fallback): $e\n$st');
+        if (_isStale(turn, chat)) return;
         _markLlmDown(turn, reason: e.toString());
         return;
       }
@@ -232,7 +293,10 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
   }
 
   String _historyAssistantText(_Turn past) {
-    final reply = past.paragraphs.join('\n').trim();
+    final reply = [
+      ...past.paragraphs,
+      if (past.askAbove) _speech.typeQuestion,
+    ].join('\n').trim();
     final cards = [
       for (var i = 0; i < past.results.items.length && i < 8; i++)
         '${i + 1}. ${past.results.items[i].row.title ?? ''}'
@@ -244,20 +308,28 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
   }
 
   Future<void> _answerViaServer(_Turn turn, int chat) async {
+    // «Весь город»: старый район из переписки не должен вернуться.
+    final wholeCity = turn.wholeCityRequest;
     final history = [
-      for (final past in _turns)
+      if (wholeCity == null)
+        for (final past in _turns)
         if (!identical(past, turn) && past.status == _Status.ready) ...[
-          {'role': 'user', 'content': past.userText},
+          {
+            'role': 'user',
+            'content': past.wholeCityRequest == null
+                ? past.userText
+                : '${past.wholeCityRequest} (${past.userText})',
+          },
           {
             'role': 'assistant',
             'content': _historyAssistantText(past),
           },
         ],
     ];
-    final previousTurn = _lastSearchTurn(turn);
-    final previous = previousTurn?.query;
+    final previousTurn = wholeCity == null ? _lastSearchTurn(turn) : null;
+    final previous = wholeCity == null ? previousTurn?.query : turn.query;
     final reply = await SabrServer.chat(
-      message: turn.userText,
+      message: wholeCity ?? turn.userText,
       ky: _ky,
       previous: previous,
       history: history,
@@ -275,7 +347,7 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
           },
       ],
     );
-    if (!mounted || chat != _chat) return;
+    if (_isStale(turn, chat)) return;
     // Заглушка без нейросети — для пользователя это «не работает».
     if (reply.provider == 'stub') {
       throw StateError('sabr-chat: llm unavailable (stub)');
@@ -292,26 +364,22 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
         ? reply.paragraphs
         : _speech.reply(reply.query, reply.results);
     debugPrint(
-      'sabr ai server ok provider=${reply.provider} listings=${reply.results.items.length}',
+      'dos ai server ok provider=${reply.provider} listings=${reply.results.items.length}',
     );
-    final newest = [...reply.results.items]
-      ..sort((a, b) => (b.row.createdAt ?? DateTime(0))
-          .compareTo(a.row.createdAt ?? DateTime(0)));
+    // Порядок сервера не трогаем: после «подешевле» дешёвые идут первыми.
+    final items = reply.results.items;
     setState(() {
       turn
         ..query = reply.query
-        ..pool = newest
+        ..pool = items
         ..results = SabrResults(
-          items: reply.chatOnly ? const [] : newest,
+          items: reply.chatOnly ? const [] : items,
           districtEmpty: reply.results.districtEmpty,
         )
         ..presets = const []
         ..chatOnly = reply.chatOnly
         ..llmDown = false
-        // В debug: бренд Dos Ai вместо сырого provider (gigachat/…).
-        ..paragraphs = kDebugMode
-            ? ['[Dos Ai]', ...paragraphs]
-            : paragraphs
+        ..setReply(paragraphs)
         ..status = _Status.ready;
     });
   }
@@ -329,10 +397,10 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
       ]);
       pool = results.first as List<SabrItem>;
     } catch (e) {
-      debugPrint('sabr ai load failed: $e');
+      debugPrint('dos ai load failed: $e');
       failed = true;
     }
-    if (!mounted || chat != _chat) return;
+    if (_isStale(turn, chat)) return;
 
     if (failed) {
       setState(() => turn.status = _Status.failed);
@@ -352,7 +420,7 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
         ..pool = pool
         ..results = filtered
         ..presets = const []
-        ..paragraphs = _speech.reply(query, filtered)
+        ..setReply(_speech.reply(query, filtered))
         ..status = _Status.ready;
     });
   }
@@ -373,6 +441,7 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
     setState(() {
       turn
         ..query = query
+        ..refined = true
         ..results = sabrFilter(turn.pool, query)
         ..visible = _Turn._pageSize;
     });
@@ -441,7 +510,7 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
             ),
             DecoratedBox(
               decoration: const BoxDecoration(
-                color: SabrColors.surface2,
+                color: Colors.white,
                 border: Border(
                   top: BorderSide(color: Color(0x14000000)),
                 ),
@@ -554,8 +623,8 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
             ),
             boxShadow: const [
               BoxShadow(
-                color: Color(0x14000000),
-                blurRadius: 1,
+                color: SabrColors.shadow,
+                blurRadius: 5,
                 offset: Offset(0, 1),
               ),
             ],
@@ -589,7 +658,34 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
   Widget _buildEmpty() {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 14, 12, 18),
-      children: [_greetingBubble()],
+      children: [
+        _greetingBubble(),
+        const SizedBox(height: 16),
+        Text(
+          _speech.examplesTitle,
+          style: EkbTypography.inter(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: SabrColors.ink2,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final example in _speech.examples)
+              SabrChip(
+                label: example,
+                selected: false,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  _ask(example);
+                },
+              ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -653,21 +749,35 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
 
   Widget _buildThinking(_Turn turn) {
     return SabrRise(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _bubble(
-            mine: false,
-            child: _SearchLoadingText(
-              label: _speech.thinking(turn.query),
-              style: EkbTypography.inter(
-                fontSize: 15,
-                height: 1.35,
-                color: SabrColors.muted,
+      child: _Waiting(
+        builder: (context, stage) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _bubble(
+              mine: false,
+              child: _SearchLoadingText(
+                label: switch (stage) {
+                  0 => _speech.thinking(turn.query),
+                  1 => _speech.thinkingLong,
+                  _ => _speech.thinkingVeryLong,
+                },
+                style: EkbTypography.inter(
+                  fontSize: 15,
+                  height: 1.35,
+                  color: SabrColors.muted,
+                ),
               ),
             ),
-          ),
-        ],
+            if (stage > 0) ...[
+              const SizedBox(height: 8),
+              SabrChip(
+                label: _speech.cancel,
+                selected: false,
+                onTap: () => _cancel(turn),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -689,10 +799,21 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
             ),
           ),
           const SizedBox(height: 8),
-          SabrChip(
-            label: _speech.retry,
-            selected: true,
-            onTap: () => _retry(turn),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              SabrChip(
+                label: _speech.retry,
+                selected: true,
+                onTap: () => _retry(turn),
+              ),
+              SabrChip(
+                label: _speech.openSearch,
+                selected: false,
+                onTap: () => context.pushNamed(Searchpage22Widget.routeName),
+              ),
+            ],
           ),
         ],
       ),
@@ -708,9 +829,12 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
     final hidden = items.length - shown.length;
     final slots = speech.slots(
       query,
-      wholeCity: turn.askedDistrict != null && query.district == null,
+      wholeCity: turn.wholeCityRequest != null && query.district == null,
     );
-    final emptyBox = speech.emptyBox(query, results);
+    // Пустой ответ уже объяснён текстом; рамка нужна, только если всё убрал чип.
+    final emptyBox = turn.refined && items.isEmpty
+        ? speech.emptyBox(query, results)
+        : null;
     final found = speech.found(query, results);
     final chips = _chips(turn);
     // Спрашиваем тип только у последнего ответа: на старые уже ответили.
@@ -747,13 +871,13 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
             ),
           if (found.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 14),
+              padding: const EdgeInsets.only(top: 6),
               child: Text(
                 found,
                 style: EkbTypography.inter(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w500,
-                  color: SabrColors.muted,
+                  color: SabrColors.ink2,
                 ),
               ),
             ),
@@ -788,23 +912,38 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final (index, choice) in speech.choices.indexed)
+                    if (turn.askAbove)
                       Padding(
-                        padding: EdgeInsets.only(top: index == 0 ? 0 : 8),
-                        child: SabrChoiceButton(
-                          title: choice.title,
-                          subtitle: choice.subtitle,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            _ask(
-                              choice.title,
-                              query: query.copyWith(
-                                housingType: () => choice.type,
-                              ),
-                            );
-                          },
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          speech.typeQuestion,
+                          style: EkbTypography.inter(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                            color: SabrColors.ink,
+                          ),
                         ),
                       ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final choice in speech.choices)
+                          SabrChip(
+                            label: choice.label,
+                            selected: false,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              _ask(
+                                choice.message,
+                                query: query.copyWith(
+                                  housingType: () => choice.type,
+                                ),
+                              );
+                            },
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -824,7 +963,6 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
   List<Widget> _chips(_Turn turn) {
     final speech = _speech;
     final query = turn.query;
-    final asked = turn.askedDistrict;
     return [
       if (query.topic == SabrTopic.job) ...[
         SabrChip(
@@ -847,16 +985,16 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
           onTap: () => _refine(turn, query.copyWith(jobMeals: !query.jobMeals)),
         ),
       ],
-      if (asked != null && query.topic != SabrTopic.other)
+      // По району отбирается только жильё. Если район пуст, другие районы
+      // уже показаны.
+      if (query.topic == SabrTopic.housing &&
+          query.district != null &&
+          !turn.results.districtEmpty &&
+          identical(turn, _turns.last))
         SabrChip(
           label: speech.wholeCity,
-          selected: query.district == null,
-          onTap: () => _refine(
-            turn,
-            query.copyWith(
-              district: () => query.district == null ? asked : null,
-            ),
-          ),
+          selected: false,
+          onTap: () => _askWholeCity(query),
         ),
     ];
   }
@@ -916,7 +1054,7 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
               duration: const Duration(milliseconds: 200),
               padding: const EdgeInsets.fromLTRB(14, 2, 14, 2),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: SabrColors.surface2,
                 borderRadius: BorderRadius.circular(24),
               ),
               child: TextField(
@@ -942,11 +1080,11 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                   contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                  hintText: _t('Сообщение', 'Билдирүү'),
+                  hintText: _t('Что ищете?', 'Эмне издейсиз?'),
                   hintStyle: EkbTypography.inter(
                     fontSize: 16,
                     height: 1.35,
-                    color: SabrColors.soft,
+                    color: SabrColors.muted,
                   ),
                 ),
               ),
@@ -971,12 +1109,12 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
                 height: 48,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: canSend ? SabrColors.send : const Color(0xFF8696A0),
+                  color: canSend ? SabrColors.send : SabrColors.sendIdle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.send_rounded,
                   size: 22,
-                  color: Colors.white,
+                  color: canSend ? Colors.white : SabrColors.sendIdleIcon,
                 ),
               ),
             ),
@@ -985,6 +1123,41 @@ class _SabrAiWidgetState extends State<SabrAiWidget> {
       ),
     );
   }
+}
+
+/// Этап ожидания: 0 — сразу, 1 — через 5 с, 2 — через 20 с.
+class _Waiting extends StatefulWidget {
+  const _Waiting({required this.builder});
+
+  final Widget Function(BuildContext context, int stage) builder;
+
+  @override
+  State<_Waiting> createState() => _WaitingState();
+}
+
+class _WaitingState extends State<_Waiting> {
+  int _stage = 0;
+  late final List<Timer> _timers = [
+    Timer(const Duration(seconds: 5), () => setState(() => _stage = 1)),
+    Timer(const Duration(seconds: 20), () => setState(() => _stage = 2)),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _timers; // late: запускаем сразу
+  }
+
+  @override
+  void dispose() {
+    for (final timer in _timers) {
+      timer.cancel();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _stage);
 }
 
 /// «Издеп жатам» и три точки, которые бегут как загрузка.

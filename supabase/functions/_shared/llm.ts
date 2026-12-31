@@ -1,4 +1,4 @@
-/// Общий клиент модели для Sabr AI.
+/// Общий клиент модели для Dos Ai.
 /// Порядок по умолчанию: GigaChat (Cloud.ru) → Grok → DeepSeek → заглушка.
 /// Секреты (только edge/Supabase, не Flutter): CLOUDRU_API_KEY, GROK_API_KEY / XAI_API_KEY, DEEPSEEK_API_KEY.
 /// Выбор: sabr_config.llm_settings или SABR_LLM=gigachat|grok|deepseek|auto|stub.
@@ -82,7 +82,10 @@ export function llmProvider(): LlmProvider {
 }
 
 function modelFor(provider: Exclude<LlmProvider, 'stub'>): string {
-  if (runtimeConfig.model) return runtimeConfig.model;
+  // Модель из админки — только своему провайдеру: иначе запасной Grok получает
+  // имя модели GigaChat и тоже падает.
+  const chosen = runtimeConfig.model;
+  if (chosen && chosen.toLowerCase().includes(provider)) return chosen;
   if (provider === 'gigachat') {
     return env('GIGACHAT_MODEL') || env('CLOUDRU_MODEL') || CLOUDRU_GIGACHAT_MODEL;
   }
@@ -106,63 +109,127 @@ export function extractJson(text: string): unknown {
   return JSON.parse(slice);
 }
 
-export async function complete(
+/** Один запрос к модели. */
+const ATTEMPT_TIMEOUT_MS = 20_000;
+/** Первая модель молчит столько — параллельно спрашиваем запасную. */
+const HEDGE_MS = 5_000;
+/** Весь complete(): два вызова подряд укладываются в таймаут приложения (55 с). */
+const TOTAL_TIMEOUT_MS = 24_000;
+
+/**
+ * Спросить модель. Кто первым ответил, тот и прав: запасная подключается при
+ * ошибке или через HEDGE_MS молчания, в конце — ещё одна попытка первой.
+ * Если не ответил никто — заглушка (provider = 'stub'), без исключения.
+ */
+export function complete(
   messages: LlmMessage[],
   opts: { temperature?: number; json?: boolean } = {},
 ): Promise<LlmResult> {
-  const order = providerOrder();
-  const errors: string[] = [];
+  const order = providerOrder().filter(
+    (p): p is Exclude<LlmProvider, 'stub'> => p !== 'stub',
+  );
+  const stub = (): LlmResult => ({ text: stubComplete(messages), provider: 'stub' });
+  if (order.length === 0) return Promise.resolve(stub());
 
-  for (const provider of order) {
-    if (provider === 'stub') {
-      return { text: stubComplete(messages), provider: 'stub' };
-    }
-    try {
-      if (provider === 'gigachat') {
-        // Как в официальном примере Cloud.ru OpenAI SDK.
-        return await callOpenAiCompatible({
-          provider: 'gigachat',
-          url: CLOUDRU_CHAT_URL,
-          key: cloudRuKey(),
-          model: modelFor('gigachat'),
-          messages,
-          opts,
-          jsonMode: 'hint',
-          maxTokens: 2500,
-          topP: 0.95,
-          presencePenalty: 0,
-          extraBody: { provider: { sort: 'price' } },
-        });
-      }
-      if (provider === 'grok') {
-        return await callOpenAiCompatible({
-          provider: 'grok',
-          url: 'https://api.x.ai/v1/chat/completions',
-          key: grokKey(),
-          model: modelFor('grok'),
-          messages,
-          opts,
-        });
-      }
-      return await callOpenAiCompatible({
-        provider: 'deepseek',
-        url: 'https://api.deepseek.com/chat/completions',
-        key: deepseekKey(),
-        model: modelFor('deepseek'),
-        messages,
-        opts,
+  const attempts = [...order, order[0]];
+  return new Promise((resolve) => {
+    const abort = new AbortController();
+    let next = 0;
+    let active = 0;
+    let done = false;
+    let hedge: ReturnType<typeof setTimeout> | undefined;
+
+    const finish = (result: LlmResult) => {
+      if (done) return;
+      done = true;
+      clearTimeout(hedge);
+      clearTimeout(deadline);
+      abort.abort();
+      resolve(result);
+    };
+    const start = () => {
+      clearTimeout(hedge);
+      if (done || next >= attempts.length) return;
+      const provider = attempts[next++];
+      active++;
+      callProvider(provider, messages, opts, abort.signal).then(finish, (e) => {
+        if (done) return;
+        active--;
+        console.error(
+          `sabr llm ${provider} failed:`,
+          e instanceof Error ? e.message : String(e),
+        );
+        // Повтор первой модели — только когда больше ждать некого.
+        if (next < order.length || (active === 0 && next < attempts.length)) start();
+        else if (active === 0) finish(stub());
       });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      console.error(`sabr llm ${provider} failed:`, msg);
-      errors.push(`${provider}: ${msg}`);
-    }
-  }
+      if (next < order.length) hedge = setTimeout(start, HEDGE_MS);
+    };
+    const deadline = setTimeout(() => {
+      console.error('sabr llm: no answer in time');
+      finish(stub());
+    }, TOTAL_TIMEOUT_MS);
+    start();
+  });
+}
 
-  if (errors.length > 0) {
-    console.error('sabr llm fallback to stub after:', errors.join(' | '));
+async function callProvider(
+  provider: Exclude<LlmProvider, 'stub'>,
+  messages: LlmMessage[],
+  opts: { temperature?: number; json?: boolean },
+  cancel: AbortSignal,
+): Promise<LlmResult> {
+  // Без AbortSignal.any: на старой среде сервера его может не быть.
+  const attempt = new AbortController();
+  cancel.addEventListener('abort', () => attempt.abort());
+  const timer = setTimeout(() => attempt.abort(), ATTEMPT_TIMEOUT_MS);
+  try {
+    return await requestProvider(provider, messages, opts, attempt.signal);
+  } finally {
+    clearTimeout(timer);
   }
-  return { text: stubComplete(messages), provider: 'stub' };
+}
+
+async function requestProvider(
+  provider: Exclude<LlmProvider, 'stub'>,
+  messages: LlmMessage[],
+  opts: { temperature?: number; json?: boolean },
+  signal: AbortSignal,
+): Promise<LlmResult> {
+  const model = modelFor(provider);
+  let result: LlmResult;
+  if (provider === 'gigachat') {
+    // Как в официальном примере Cloud.ru OpenAI SDK.
+    result = await callOpenAiCompatible({
+      provider,
+      url: CLOUDRU_CHAT_URL,
+      key: cloudRuKey(),
+      model,
+      messages,
+      opts,
+      signal,
+      jsonMode: 'hint',
+      maxTokens: 2500,
+      topP: 0.95,
+      presencePenalty: 0,
+      extraBody: { provider: { sort: 'price' } },
+    });
+  } else {
+    result = await callOpenAiCompatible({
+      provider,
+      url: provider === 'grok'
+        ? 'https://api.x.ai/v1/chat/completions'
+        : 'https://api.deepseek.com/chat/completions',
+      key: provider === 'grok' ? grokKey() : deepseekKey(),
+      model,
+      messages,
+      opts,
+      signal,
+    });
+  }
+  // Битый JSON — тоже сбой: пусть ответит следующая модель.
+  if (opts.json) extractJson(result.text);
+  return result;
 }
 
 function providerOrder(): LlmProvider[] {
@@ -183,6 +250,7 @@ async function callOpenAiCompatible(args: {
   model: string;
   messages: LlmMessage[];
   opts: { temperature?: number; json?: boolean };
+  signal: AbortSignal;
   /** По умолчанию response_format; hint — только текстовая просьба JSON. */
   jsonMode?: 'response_format' | 'hint';
   maxTokens?: number;
@@ -219,6 +287,7 @@ async function callOpenAiCompatible(args: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
+    signal: args.signal,
   });
   if (!res.ok) {
     const text = await res.text();

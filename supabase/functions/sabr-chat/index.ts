@@ -1,4 +1,4 @@
-/// Чат Sabr AI: понимает запрос → ищет в базе → отдаёт текст и карточки.
+/// Чат Dos Ai: понимает запрос → ищет в базе → отдаёт текст и карточки.
 /// Модель: GigaChat → Grok → DeepSeek → заглушка.
 /// Выбор в админке: admin-content set_llm_settings / sabr_config.llm_settings.
 /// Клиент: Supabase.functions.invoke('sabr-chat', { body: {...} }).
@@ -6,16 +6,29 @@
 import {
   complete,
   extractJson,
+  llmProvider,
   type LlmMessage,
 } from '../_shared/llm.ts';
 import {
   corsHeaders,
-  districtIdSet,
+  type DistrictNames,
   jsonResponse,
+  loadDistricts,
   loadLlmSettings,
   loadPrompt,
   supabaseAdmin,
 } from '../_shared/sabr.ts';
+import {
+  DISTRICT_RE,
+  fixCurrency,
+  isInDistrict,
+  isPastTrip,
+  isSeekRow,
+  jobOffersHousing,
+  priceText,
+  wantedSide,
+  wantsJobHousing,
+} from '../_shared/sabr_rules.ts';
 
 type ChatBody = {
   message?: string;
@@ -72,9 +85,12 @@ Deno.serve(async (req) => {
 
     const ky = (body.locale ?? '').toLowerCase().startsWith('ky');
     const supabase = supabaseAdmin();
-    await loadLlmSettings(supabase);
-    const districts = await districtIdSet(supabase);
-    const prompt = await loadPrompt(supabase, 'assistant_prompt');
+    const [, districtNames, prompt] = await Promise.all([
+      loadLlmSettings(supabase),
+      loadDistricts(supabase),
+      loadPrompt(supabase, 'assistant_prompt'),
+    ]);
+    const districts = new Set(districtNames.keys());
 
     const previous = (body.conditions ?? {}) as Conditions;
     if (previous.max_price != null) {
@@ -87,18 +103,27 @@ Deno.serve(async (req) => {
       prompt,
       districts,
       shownListings,
+      ky,
     );
 
+    // Модели не ответили — ищем по правилам. 'stub' приложение показывает как
+    // «не работает», поэтому он остаётся только для выключенного помощника.
+    const provider = understood.provider === 'stub' && llmProvider() !== 'stub'
+      ? 'rules'
+      : understood.provider;
+
     if (understood.intent === 'chat') {
-      const paragraphs = await composeChatReply({
-        message,
-        prompt,
-        ky,
-        history,
-        provider: understood.provider,
-      });
+      const paragraphs = understood.reply
+        ? toParagraphs(understood.reply)
+        : await composeChatReply({
+          message,
+          prompt,
+          ky,
+          history,
+          provider: understood.provider,
+        });
       return jsonResponse({
-        provider: understood.provider,
+        provider,
         intent: 'chat',
         paragraphs,
         slots: [],
@@ -117,34 +142,27 @@ Deno.serve(async (req) => {
         : [],
     };
     const found = await searchWithRetry(supabase, conditions, message);
-    const search = await keepFittingListings(
-      supabase,
-      message,
-      understood.conditions,
-      found,
-      understood.provider,
-    );
-    // Раньше текст всегда был шаблоном (как на телефоне). Теперь реплику
-    // пишет модель; карточки по-прежнему только из базы.
-    const paragraphs = await composeReply({
+    // Один вызов модели: и отбор карточек, и текст. Карточки — только из базы.
+    const { search, paragraphs } = await pickAndReply(supabase, {
       message,
       prompt,
       ky,
       understood,
-      search,
+      found,
       history,
       shownListings,
+      districtNames,
     });
-    const slots = buildSlots(understood.conditions, ky);
+    const slots = buildSlots(understood.conditions, ky, districtNames);
     const choices = understood.ask_type ? typeChoices(ky) : [];
-    const provider = understood.provider;
 
     if (search.items.length === 0) {
       await supabase.from('sabr_query_log').insert({
-        message,
+        message: message.slice(0, 500),
         topic: understood.conditions.topic ?? 'other',
         result_count: 0,
-        provider,
+        // В журнале разрешён фиксированный список, 'rules' в нём нет.
+        provider: provider === 'rules' ? 'stub' : provider,
         device_id: body.device_id?.slice(0, 64) ?? null,
         props: { conditions: understood.conditions },
       });
@@ -198,7 +216,7 @@ function shownListingsText(
   if (!listings.length) return 'нет';
   return listings
     .map((row, i) =>
-      `${i + 1}. ${row.title ?? ''}${row.price ? ` — ${row.price}` : ''}${
+      `${i + 1}. ${row.title ?? ''}${priceText(row.price) ? ` — ${priceText(row.price)}` : ''}${
         row.city ? ` (${row.city})` : ''
       }`
     )
@@ -212,7 +230,10 @@ async function understandMessage(
   prompt: string,
   districts: Set<string>,
   shownListings: { id?: string; title?: string; price?: string; city?: string }[],
+  ky: boolean,
 ): Promise<{
+  /** Готовый ответ, если человек просто общался. */
+  reply: string | null;
   conditions: Conditions;
   ask_type: boolean;
   provider: string;
@@ -233,7 +254,8 @@ async function understandMessage(
   "offer_or_seek": "offer|seek|null",
   "search_text": "2-6 ключевых слов для поиска по всей доске",
   "max_price": number|null,
-  "ask_type": true/false
+  "ask_type": true/false,
+  "reply": "ответ человеку, если intent=chat, иначе null"
 }
 
 Правила:
@@ -250,6 +272,7 @@ async function understandMessage(
 10. max_price — верхняя цена в рублях, если человек назвал сумму. Иначе null.
 11. «дешевле», «ещё», «покажи ещё» — уточнение прошлого поиска, topic не сбрасывай.
 12. Район — только id из списка.
+13. reply — только при intent=chat: 1–2 коротких предложения, язык ${ky ? 'кыргызский, на «сиз»' : 'русский, на «вы»'}. Не выдумывай объявления, цены и адреса.
 Районы: ${[...districts].slice(0, 40).join(', ')}.
 Прошлые условия: ${JSON.stringify(previous)}.
 Объявления, которые уже показали:
@@ -334,6 +357,11 @@ ${shownListingsText(shownListings)}`,
       // «квартира» без «сдаю» — человек ищет жильё, показываем сдачу.
       offerOrSeek = 'offer';
     }
+  } else if (topic === 'services' || topic === 'taxi') {
+    // «Нужен сантехник» → сантехники, а не те, кто их тоже ищет.
+    offerOrSeek = wantedSide(message, topic) ??
+      (previous.topic === topic ? previous.offer_or_seek : null) ??
+      'offer';
   }
 
   const searchText =
@@ -362,8 +390,13 @@ ${shownListingsText(shownListings)}`,
     want_more: follow.more,
   };
   const ask_type = topic === 'housing' && !subtype && raw.ask_type !== false;
-  const intent = decideIntent(message, raw.intent, hint, previous, follow);
-  return { conditions, ask_type, provider: result.provider, intent };
+  // Без модели намерение не известно: есть слова для поиска — ищем.
+  const rawIntent = result.provider === 'stub' ? 'search' : raw.intent;
+  const intent = decideIntent(message, rawIntent, hint, previous, follow);
+  const reply = raw.intent === 'chat' && typeof raw.reply === 'string' && raw.reply.trim()
+    ? raw.reply.trim()
+    : null;
+  return { reply, conditions, ask_type, provider: result.provider, intent };
 }
 
 function decideIntent(
@@ -501,26 +534,8 @@ function heuristicFromMessage(
     offer_or_seek = 'offer';
   }
 
-  const names: [string, RegExp][] = [
-    ['uralmash', /уралмаш/],
-    ['elmash', /эль?маш/],
-    ['himmash', /химмаш/],
-    ['botanika', /ботани/],
-    ['akadem', /академ/],
-    ['viz', /\bвиз\b/],
-    ['vtorchermet', /вторчермет|вторчик/],
-    ['zhbi', /\bжби\b/],
-    ['center', /центр|борбор/],
-    ['uktus', /уктус/],
-    ['sortirovka', /сортиров/],
-    ['avtovokzal', /автовокзал/],
-    ['vokzal', /вокзал/],
-    ['pionerka', /пионер/],
-    ['shartash', /шарташ/],
-    ['elizavet', /елизавет/],
-  ];
   let district: string | undefined;
-  for (const [id, re] of names) {
+  for (const [id, re] of DISTRICT_RE) {
     if (districts.has(id) && re.test(t)) {
       district = id;
       break;
@@ -615,11 +630,7 @@ function filterByDistrict(
   district: string | null | undefined,
 ): { items: Record<string, unknown>[]; district_empty: boolean } {
   if (!district) return { items, district_empty: false };
-  const stem = district.toLowerCase();
-  const hit = items.filter((row) => {
-    if (row.ai_district === district) return true;
-    return listingBlob(row).includes(stem);
-  });
+  const hit = items.filter((row) => isInDistrict(row, district));
   if (hit.length > 0) return { items: hit, district_empty: false };
   return { items, district_empty: true };
 }
@@ -746,75 +757,156 @@ async function poolForTopic(
   return mergeListings(tagged, cats);
 }
 
-async function keepFittingListings(
+type Search = { items: Record<string, unknown>[]; district_empty: boolean };
+
+type ReplyArgs = {
+  message: string;
+  prompt: string;
+  ky: boolean;
+  understood: { conditions: Conditions; ask_type: boolean; provider: string };
+  found: Search;
+  history: { role: string; content: string }[];
+  shownListings: { id?: string; title?: string; price?: string; city?: string }[];
+  districtNames: DistrictNames;
+};
+
+/** Отобрать подходящие объявления и написать ответ — одним вызовом модели. */
+async function pickAndReply(
   supabase: ReturnType<typeof supabaseAdmin>,
-  message: string,
-  conditions: Conditions,
-  found: { items: Record<string, unknown>[]; district_empty: boolean },
-  provider: string,
-): Promise<{ items: Record<string, unknown>[]; district_empty: boolean }> {
-  const short = found.items.slice(0, 8);
-  if (short.length === 0 || provider === 'stub') return found;
+  args: ReplyArgs,
+): Promise<{ search: Search; paragraphs: string[] }> {
+  const { message, understood, found, ky, districtNames } = args;
+  const template = (search: Search) => ({
+    search,
+    paragraphs: buildReply(understood, search, ky, districtNames),
+  });
+  if (found.items.length === 0 || understood.provider === 'stub') return template(found);
 
-  const kept = await askWhichFit(message, conditions, short);
-  if (kept === null) return { items: short, district_empty: found.district_empty };
-  if (kept.length > 0) {
-    return { items: kept, district_empty: found.district_empty };
-  }
+  const short = { ...found, items: found.items.slice(0, 8) };
+  const first = await askModelToPick(args, short);
+  if (first === null) return template(short);
+  if (first.search.items.length > 0) return first;
 
-  const text = (conditions.search_text || message).trim();
+  // Ничего не подошло — последняя попытка по словам самого человека.
+  const text = (understood.conditions.search_text || message).trim();
   const byWords = await searchByText(supabase, text);
-  const matched = rowsWithWords(byWords.items, text).slice(0, 8);
-  if (matched.length === 0) return { items: [], district_empty: false };
-  const keptWords = await askWhichFit(message, conditions, matched);
-  if (keptWords === null) return { items: matched, district_empty: false };
-  return { items: keptWords, district_empty: false };
+  const tried = new Set(short.items.map((row) => String(row.id ?? '')));
+  const matched = {
+    items: dropUnfit(rowsWithWords(byWords.items, text), understood.conditions)
+      .filter((row) => !tried.has(String(row.id ?? '')))
+      .slice(0, 8),
+    district_empty: false,
+  };
+  if (matched.items.length === 0) return first;
+  return (await askModelToPick(args, matched)) ?? template(matched);
 }
 
-async function askWhichFit(
-  message: string,
-  conditions: Conditions,
-  items: Record<string, unknown>[],
-): Promise<Record<string, unknown>[] | null> {
-  const lines = items.map((row, i) => {
-    const title = String(row.title ?? '').slice(0, 80);
-    const desc = String(row.description ?? '').replace(/\s+/g, ' ').slice(0, 120);
-    const price = row.price != null ? String(row.price) : '';
-    return `${i + 1}. id=${row.id} | ${title}${price ? ` | ${price}` : ''}${desc ? ` | ${desc}` : ''}`;
-  });
+/** null — модель не ответила. */
+async function askModelToPick(
+  args: ReplyArgs,
+  candidates: Search,
+): Promise<{ search: Search; paragraphs: string[] } | null> {
+  const { items } = candidates;
+  const c = args.understood.conditions;
+  // Номера вместо id: модели меньше писать, ответ быстрее.
+  const lines = items.map((row, i) =>
+    [
+      `${i + 1}. ${String(row.title ?? '').slice(0, 80)}`,
+      priceText(row.price),
+      String(row.city ?? '').slice(0, 40),
+      `опубликовано ${String(row.created_at ?? '').slice(0, 10)}`,
+      String(row.description ?? '').replace(/\s+/g, ' ').slice(0, 160),
+    ].filter(Boolean).join(' | ')
+  );
+  const today = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
+  const district = c.district ? args.districtNames.get(c.district)?.ru ?? null : null;
+
+  const messages: LlmMessage[] = [
+    {
+      role: 'system',
+      content: `${args.prompt || 'Ты помощник поиска объявлений Dos Ai.'}
+
+Сегодня ${today}. Отбери подходящие объявления и напиши ответ. Верни только JSON:
+{"keep":[номера подходящих],"reply":"ответ человеку"}
+
+Отбор (keep):
+1. Главное — слова человека, не общая тема. «Таксопарк» — это работа или аренда машины для таксопарка, не поездка в Бишкек. «Сантехник» — это сантехник, не любая услуга. Если слово человека есть в названии или описании, объявление оставляй.
+2. Кто ищет мастера или поездку, тому не нужны объявления таких же ищущих («сантехник керек»), и наоборот.
+3. Поездки с прошедшей датой не оставляй.
+4. Если district_empty=true, объявления из других районов: район не причина их убирать. Подходящие по остальному оставь в keep. «Шерик керек» — это койко-место или комната на подселение.
+5. Если ни одно не подходит, keep пустой.
+
+Ответ (reply):
+1. Язык: ${args.ky ? 'кыргызский' : 'русский'}. Обращайся на ${args.ky ? '«сиз»' : '«вы»'}. Максимум 3 коротких предложения, без markdown.
+2. Упоминай только объявления из keep: 1–2 названия с ценой. Не выдумывай цены, адреса, телефоны.
+3. Все цены в российских рублях: пиши «₽», никогда не пиши «сом».
+4. Если district_empty=true, в районе district ничего нет, а объявления из других районов. Скажи это прямо.
+5. Если keep пустой, честно скажи, что подходящего нет, и предложи написать иначе.
+6. ask_type=true — в конце один вопрос: квартира, комната или койка. Иначе вопросов не задавай.
+7. Учитывай весь разговор: «это», «второе», «там» — про прошлый поиск или показанные объявления.`,
+    },
+    ...args.history.slice(-10).map((h) => ({
+      role: (h.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+      content: h.content,
+    })),
+    {
+      role: 'user',
+      content: JSON.stringify({
+        user_message: args.message,
+        topic: c.topic ?? null,
+        search_text: c.search_text ?? null,
+        max_price: c.max_price ?? null,
+        district,
+        district_empty: candidates.district_empty,
+        ask_type: args.understood.ask_type,
+        listings: lines,
+        previously_shown: shownListingsText(args.shownListings),
+      }),
+    },
+  ];
+
+  const result = await complete(messages, { json: true, temperature: 0.2 });
+  if (result.provider === 'stub') return null;
   try {
-    const result = await complete(
-      [
-        {
-          role: 'system',
-          content:
-            'Проверь объявления для запроса человека. Верни только JSON {"keep":["id"]}. ' +
-            'Главное — слова человека, не общая тема. «Таксопарк» — это работа или аренда машины для таксопарка, не поездка в Бишкек. ' +
-            '«Сантехник» — это сантехник, не любая услуга. Если слово человека есть в названии или описании, объявление оставляй. ' +
-            'Не выдумывай id. Если ни одно не подходит, keep пустой.',
-        },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            message,
-            topic: conditions.topic ?? null,
-            search_text: conditions.search_text ?? null,
-            listings: lines,
-          }),
-        },
-      ],
-      { json: true, temperature: 0 },
-    );
-    if (result.provider === 'stub') return null;
-    const raw = extractJson(result.text) as { keep?: unknown };
-    const ids = new Set(
-      (Array.isArray(raw.keep) ? raw.keep : []).map((id) => String(id)),
-    );
-    return items.filter((row) => ids.has(String(row.id ?? '')));
+    const raw = extractJson(result.text) as { keep?: unknown; reply?: unknown };
+    if (!Array.isArray(raw.keep)) return null;
+    const keep = new Set(raw.keep.map(Number));
+    const search = {
+      items: items.filter((_row, i) => keep.has(i + 1)),
+      district_empty: candidates.district_empty,
+    };
+    const reply = typeof raw.reply === 'string' ? raw.reply.trim() : '';
+    return {
+      search,
+      paragraphs: reply
+        ? toParagraphs(fixCurrency(reply, [args.message, ...lines]))
+        : buildReply(args.understood, search, args.ky, args.districtNames),
+    };
   } catch (e) {
-    console.error('sabr keepFitting failed:', e);
+    console.error('sabr askModelToPick failed:', e);
     return null;
   }
+}
+
+function toParagraphs(text: string): string[] {
+  return text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .slice(0, 2);
+}
+
+/** Убрать прошедшие поездки и, для услуг и такси, «не ту сторону». */
+function dropUnfit(
+  items: Record<string, unknown>[],
+  c: Conditions,
+): Record<string, unknown>[] {
+  const now = Date.now();
+  const sided = (c.topic === 'services' || c.topic === 'taxi') && !!c.offer_or_seek;
+  return items.filter((row) => {
+    if (isPastTrip(row, now)) return false;
+    return !sided || isSeekRow(row) === (c.offer_or_seek === 'seek');
+  });
 }
 
 const BROAD_WORDS = new Set([
@@ -862,7 +954,9 @@ async function searchWithRetry(
 ): Promise<{ items: Record<string, unknown>[]; district_empty: boolean }> {
   const first = await searchListings(supabase, c, message);
   first.items = excludeSeen(first.items, c.exclude_ids, c.want_more);
-  if (first.items.length >= 3 && !first.district_empty) return first;
+  // Одно объявление в нужном районе лучше трёх в чужих.
+  const enough = c.district ? 1 : 3;
+  if (first.items.length >= enough && !first.district_empty) return first;
 
   const relaxed: Conditions = {
     ...c,
@@ -881,7 +975,11 @@ async function searchWithRetry(
   if (first.items.length === 0) {
     const text = (c.search_text || message).trim();
     const fallback = await searchByText(supabase, text);
-    let items = excludeSeen(fallback.items, c.exclude_ids, c.want_more);
+    let items = excludeSeen(
+      dropUnfit(fallback.items, c),
+      c.exclude_ids,
+      c.want_more,
+    );
     if (c.topic === 'housing') {
       items = filterHousingSide(items, c.offer_or_seek === 'seek');
     }
@@ -904,45 +1002,55 @@ async function searchListings(
     items: Record<string, unknown>[],
     districtEmpty: boolean,
   ) => {
-    let next = filterByPrice(items, c.max_price);
+    let next = filterByPrice(dropUnfit(items, c), c.max_price);
     next = excludeSeen(next, c.exclude_ids, c.want_more);
     next = c.prefer_cheaper ? sortCheaper(next) : sortByNewest(next);
     return { items: next.slice(0, 20), district_empty: districtEmpty };
   };
 
+  const byWords = async (fallback: string) =>
+    finish((await searchByText(supabase, text || fallback)).items, false);
+
+  // Вакансий с жильём единицы: среди самых новых их может не быть.
+  if (c.topic === 'job' && wantsJobHousing(message)) {
+    const jobs = await poolForTopic(supabase, 'job', JOB_CATEGORY_IDS, 500);
+    const withHousing = dropUnfit(jobs.filter(jobOffersHousing), c);
+    if (withHousing.length > 0) return finish(withHousing, false);
+  }
+
   if (c.topic && c.topic !== 'housing' && c.topic !== 'other') {
-    const named = await listingsByNamedWord(supabase, text);
+    const named = dropUnfit(await listingsByNamedWord(supabase, text), c);
     if (named.length > 0) return finish(named, false);
   }
 
   if (c.topic === 'taxi') {
     const items = await poolForTopic(supabase, 'taxi', TAXI_CATEGORY_IDS, 80);
     if (items.length > 0) return finish(items, false);
-    return searchByText(supabase, text || 'такси манас');
+    return byWords('такси манас');
   }
 
   if (c.topic === 'job') {
     const items = await poolForTopic(supabase, 'job', JOB_CATEGORY_IDS, 80);
     if (items.length > 0) return finish(items, false);
-    return searchByText(supabase, text || 'работа жумуш');
+    return byWords('работа жумуш');
   }
 
   if (c.topic === 'auto') {
     const items = await poolForTopic(supabase, 'auto', AUTO_CATEGORY_IDS, 80);
     if (items.length > 0) return finish(items, false);
-    return searchByText(supabase, text || 'авто');
+    return byWords('авто');
   }
 
   if (c.topic === 'services') {
     const items = await poolForTopic(supabase, 'services', SERVICES_CATEGORY_IDS, 80);
     if (items.length > 0) return finish(items, false);
-    return searchByText(supabase, text || 'услуги');
+    return byWords('услуги');
   }
 
   if (c.topic === 'sell') {
     const items = await poolForTopic(supabase, 'sell', SELL_CATEGORY_IDS, 80);
     if (items.length > 0) return finish(items, false);
-    return searchByText(supabase, text || 'сатылат');
+    return byWords('сатылат');
   }
 
   if (c.topic === 'housing') {
@@ -1116,87 +1224,25 @@ async function composeChatReply(args: {
   }
 }
 
-async function composeReply(args: {
-  message: string;
-  prompt: string;
-  ky: boolean;
-  understood: { conditions: Conditions; ask_type: boolean; provider: string };
-  search: { items: Record<string, unknown>[]; district_empty: boolean };
-  history: { role: string; content: string }[];
-  shownListings: { id?: string; title?: string; price?: string; city?: string }[];
-}): Promise<string[]> {
-  const fallback = buildReply(args.understood, args.search, args.ky);
-  // Заглушка и так шаблонная — второй вызов модели не нужен.
-  if (args.understood.provider === 'stub') return fallback;
-
-  const samples = args.search.items.slice(0, 5).map((row, i) => {
-    const title = String(row.title ?? '').slice(0, 80);
-    const price = row.price != null ? String(row.price) : '';
-    const city = String(row.city ?? '').slice(0, 40);
-    return `${i + 1}. ${title}${price ? ` — ${price}` : ''}${city ? ` (${city})` : ''}`;
-  });
-
-  const messages: LlmMessage[] = [
-    {
-      role: 'system',
-      content: `${args.prompt || 'Ты помощник поиска объявлений Dos Ai.'}
-
-Напиши короткий живой ответ (1–2 абзаца, максимум 3 коротких предложения всего).
-Язык: ${args.ky ? 'кыргызский' : 'русский'}.
-
-Правила:
-1. Не выдумывай цены, адреса, телефоны, объявления — только факты из listings_sample и conditions.
-2. Если found>0: упомяни 1–2 реальных заголовка/цены из sample, без выдумок.
-3. Если found=0: честно скажи, что пусто, предложи перефразировать (без длинных списков).
-4. ask_type=true — в конце один вопрос: квартира / комната / койка. Иначе вопросов не задавай.
-5. Без markdown-кода, без JSON, без «как ИИ». Абзацы разделяй пустой строкой.
-6. Отвечай с учётом всего разговора. Если человек говорит «это», «второе», «там» — имеется в виду прошлый поиск или уже показанное объявление.
-7. Обращайся на «вы», не на «ты». По-кыргызски — на «сиз».`,
-    },
-    ...args.history.map((h) => ({
-      role: (h.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
-      content: h.content,
-    })),
-    {
-      role: 'user',
-      content: JSON.stringify({
-        user_message: args.message,
-        conditions: args.understood.conditions,
-        ask_type: args.understood.ask_type,
-        found: args.search.items.length,
-        district_empty: args.search.district_empty,
-        listings_sample: samples,
-        previously_shown: shownListingsText(args.shownListings),
-      }),
-    },
-  ];
-
-  try {
-    const result = await complete(messages, { temperature: 0.35, json: false });
-    // stub / пустой провайдер — не выдаём как успех живого ответа.
-    if (result.provider === 'stub') return fallback;
-    const text = result.text.trim();
-    if (!text) return fallback;
-    const parts = text
-      .split(/\n\s*\n/)
-      .map((p) => p.trim())
-      .filter(Boolean)
-      .slice(0, 2);
-    return parts.length > 0 ? parts : fallback;
-  } catch (e) {
-    console.error('sabr composeReply failed:', e);
-    return fallback;
-  }
-}
-
 function buildReply(
   understood: { conditions: Conditions; ask_type: boolean },
   search: { items: unknown[]; district_empty: boolean },
   ky: boolean,
+  districtNames: DistrictNames,
 ): string[] {
   const c = understood.conditions;
   const n = search.items.length;
   const t = (ru: string, k: string) => (ky ? k : ru);
+  const district = districtLabel(c.district, ky, districtNames);
+
+  if (c.topic === 'taxi' && n === 0) {
+    return [
+      t(
+        'Подходящих поездок на ближайшие дни сейчас нет. Загляните позже.',
+        'Жакынкы күндөргө ылайыктуу каттам азыр жок. Кийинчерээк карап көрүңүз.',
+      ),
+    ];
+  }
 
   if (
     c.topic === 'other' ||
@@ -1227,18 +1273,18 @@ function buildReply(
   }
 
   const parts: string[] = [];
-  if (search.district_empty && c.district) {
+  if (n > 0 && search.district_empty && district) {
     parts.push(
       t(
-        `В районе «${c.district}» сейчас пусто — показываю другие районы.`,
-        `«${c.district}» районунда азыр жок — башка райондорду көрсөтүп жатам.`,
+        `В районе «${district}» сейчас пусто — показываю другие районы.`,
+        `«${district}» районунда азыр жок — башка райондорду көрсөтүп жатам.`,
       ),
     );
-  } else if (c.district) {
+  } else if (n > 0 && district) {
     parts.push(
       t(
-        `Понял район — **${c.district}**. Вот что там есть.`,
-        `Район түшүнүктүү — **${c.district}**. Ал жерде булар бар.`,
+        `Район: **${district}**. Вот что там есть.`,
+        `Район: **${district}**. Ал жерде булар бар.`,
       ),
     );
   } else if (n > 0) {
@@ -1261,25 +1307,27 @@ function buildReply(
         'Эмне издеп жатасыз — батирби, бөлмөбү же койка-орунбу?',
       ),
     );
-  } else if (c.subtype && n > 0) {
-    parts.push(
-      t(
-        `Ок, ищу: **${c.subtype}**.`,
-        `Макул, издеп жатам: **${c.subtype}**.`,
-      ),
-    );
   }
 
   return parts;
 }
 
-function buildSlots(c: Conditions, ky: boolean) {
+function districtLabel(
+  id: string | null | undefined,
+  ky: boolean,
+  names: DistrictNames,
+): string | null {
+  const name = id ? names.get(id) : undefined;
+  return name ? (ky ? name.ky : name.ru) : null;
+}
+
+function buildSlots(c: Conditions, ky: boolean, districtNames: DistrictNames) {
   if (c.topic !== 'housing') return [];
   const t = (ru: string, k: string) => (ky ? k : ru);
   return [
     {
       label: t('Район', 'Район'),
-      value: c.district ?? t('не указан', 'айтылган эмес'),
+      value: districtLabel(c.district, ky, districtNames) ?? t('не указан', 'айтылган эмес'),
       missing: !c.district,
     },
     {

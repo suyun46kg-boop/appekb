@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// Знак Sabr / Dos Ai — полосатая планета с глазами.
+/// Знак Dos Ai — полосатая планета с глазами.
 ///
 /// [lookAround]: изредка взгляд влево/вправо и моргание — с длинными паузами.
 class SabrPlanet extends StatefulWidget {

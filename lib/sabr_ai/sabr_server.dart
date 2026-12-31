@@ -8,7 +8,7 @@ import 'sabr_results.dart';
 const bool kSabrServerEnabled =
     bool.fromEnvironment('EKB_SABR_SERVER', defaultValue: true);
 
-/// Ответ сервера Sabr AI.
+/// Ответ сервера Dos Ai.
 class SabrServerReply {
   const SabrServerReply({
     required this.paragraphs,

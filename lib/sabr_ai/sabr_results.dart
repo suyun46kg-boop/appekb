@@ -68,30 +68,24 @@ bool _matchesBase(SabrItem item, SabrQuery q, {bool ignorePrice = false}) {
 }
 
 /// Отобрать из уже скачанного [pool] то, что подходит под [q]. Сети нет —
-/// чипы под ответом меняют выдачу мгновенно.
+/// чипы под ответом меняют выдачу мгновенно. Порядок [pool] сохраняется:
+/// после «подешевле» сервер ставит дешёвые первыми.
 SabrResults sabrFilter(List<SabrItem> pool, SabrQuery q) {
   final matches = [
     for (final item in pool)
       if (_matchesBase(item, q)) item,
   ];
   final district = q.district;
-  if (district == null) return SabrResults(items: _newestFirst(matches));
+  if (district == null) return SabrResults(items: matches);
 
   final inDistrict = [
     for (final item in matches)
       if (district.mentionedIn(item.text)) item,
   ];
   if (inDistrict.isNotEmpty) {
-    return SabrResults(items: _newestFirst(inDistrict));
+    return SabrResults(items: inDistrict);
   }
-  return SabrResults(items: _newestFirst(matches), districtEmpty: true);
-}
-
-List<SabrItem> _newestFirst(List<SabrItem> items) {
-  final next = [...items];
-  next.sort((a, b) => (b.row.createdAt ?? DateTime(0))
-      .compareTo(a.row.createdAt ?? DateTime(0)));
-  return next;
+  return SabrResults(items: matches, districtEmpty: true);
 }
 
 /// Суммы для чипов «До N ₽» — по ценам самих объявлений, а не «с потолка»:

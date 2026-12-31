@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -19,6 +20,7 @@ import '/flutter_flow/nav/nav.dart';
 import 'analytics_service.dart';
 import 'category_interests.dart';
 import 'category_subscriptions.dart';
+import 'notifications_feed.dart';
 
 const _androidChannelId = 'ekbkyrgyzdar_default';
 const _androidChannelName = 'Уведомления';
@@ -135,11 +137,38 @@ class PushNotificationService {
     }
   }
 
-  static Future<void> syncDeviceToken() async {
-    if (!_initialized) {
-      return;
-    }
+  static Future<void>? _syncing;
+  static bool _syncAgain = false;
 
+  /// Отправки идут по одной: при быстрых переключениях категорий более
+  /// ранний запрос мог дойти последним и вернуть старый выбор. Вызовы во
+  /// время отправки сливаются в одну повторную — со свежими данными.
+  static Future<void> syncDeviceToken() {
+    if (!_initialized) {
+      return Future.value();
+    }
+    final running = _syncing;
+    if (running != null) {
+      _syncAgain = true;
+      return running;
+    }
+    return _syncing = _syncLoop();
+  }
+
+  static Future<void> _syncLoop() async {
+    try {
+      do {
+        _syncAgain = false;
+        // Зависшая сеть не должна блокировать следующие отправки.
+        await _syncDeviceTokenOnce()
+            .timeout(const Duration(seconds: 20), onTimeout: () {});
+      } while (_syncAgain);
+    } finally {
+      _syncing = null;
+    }
+  }
+
+  static Future<void> _syncDeviceTokenOnce() async {
     try {
       final token = await _messaging.getToken();
       if (token == null || token.isEmpty) {
@@ -294,7 +323,8 @@ class PushNotificationService {
 
   /// Shows the system permission prompt and registers the device token if
   /// the user allows notifications. Returns whether notifications are on.
-  static Future<bool> requestPermission() async {
+  /// With [openSettings] false an earlier iOS denial is left alone.
+  static Future<bool> requestPermission({bool openSettings = true}) async {
     if (!_initialized) {
       await initialize();
     }
@@ -313,7 +343,7 @@ class PushNotificationService {
           AuthorizationStatus.denied) {
         // iOS shows the system prompt only once — after a denial the only
         // way back is the app's page in Settings.
-        await launchUrl(Uri.parse('app-settings:'));
+        if (openSettings) await launchUrl(Uri.parse('app-settings:'));
         return false;
       } else {
         await _messaging.requestPermission(
@@ -333,6 +363,29 @@ class PushNotificationService {
       debugPrint('Push permission request failed: $e');
       return false;
     }
+  }
+
+  static const _settingsChannel = MethodChannel('ekbkyrgyzdar/settings');
+
+  /// Кнопка «Включить»: системный запрос, а если система его больше не
+  /// показывает (раньше отказали) — страница уведомлений в настройках.
+  static Future<bool> enableNotifications() async {
+    await initialize();
+    final asked = Stopwatch()..start();
+    final granted = await requestPermission();
+    // Мгновенный отказ — окно не показали. Если человек сам нажал
+    // «Не разрешать», в настройки не уводим.
+    if (!granted &&
+        !kIsWeb &&
+        Platform.isAndroid &&
+        asked.elapsedMilliseconds < 500) {
+      try {
+        await _settingsChannel.invokeMethod<void>('openNotificationSettings');
+      } catch (e) {
+        debugPrint('Failed to open notification settings: $e');
+      }
+    }
+    return granted;
   }
 
   static Future<void> _setupLocalNotifications() async {
@@ -367,6 +420,8 @@ class PushNotificationService {
   }
 
   static Future<void> _showForegroundNotification(RemoteMessage message) async {
+    // Точка на колокольчике и открытая лента обновляются сразу.
+    unawaited(NotificationsFeed.refresh(force: true));
     final notification = message.notification;
     // На iOS баннер в открытом приложении показывает сама система
     // (setForegroundNotificationPresentationOptions), иначе будет дубль.

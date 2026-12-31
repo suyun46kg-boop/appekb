@@ -1,27 +1,31 @@
 import 'sabr_query.dart';
 import 'sabr_results.dart';
 
-/// Строка «что я понял» под ответом: «Район: центр», «Тип: неясен».
+/// Часть строки «что я понял» под ответом: «Центр · тип неясен».
 class SabrSlot {
   const SabrSlot(this.label, this.value, {this.missing = false});
 
   final String label;
   final String value;
 
-  /// Человек этого не сказал — показываем пунктиром.
+  /// Человек этого не сказал — показываем серым.
   final bool missing;
 }
 
-/// Кнопка уточняющего вопроса «Что именно ищешь?».
+/// Кнопка уточняющего вопроса «Что именно ищете?».
 class SabrChoice {
-  const SabrChoice(this.type, this.title, this.subtitle);
+  const SabrChoice(this.type, this.label, this.message);
 
   final HousingType type;
-  final String title;
-  final String subtitle;
+
+  /// Коротко, чтобы три кнопки помещались в ряд.
+  final String label;
+
+  /// Что появляется в чате и уходит серверу.
+  final String message;
 }
 
-/// Тексты ответов Sabr AI на русском и кыргызском. Жирное — в `**…**`.
+/// Тексты ответов Dos Ai на русском и кыргызском. Жирное — в `**…**`.
 ///
 /// Правила из брифа: сначала показать, что есть, потом один вопрос; то, что
 /// человек уже сказал, не переспрашивать.
@@ -55,6 +59,26 @@ class SabrSpeech {
   String get noExperience => _t('Без опыта', 'Тажрыйбасыз');
   String get withMeals => _t('С питанием', 'Тамак-ашы менен');
   String get retry => _t('Повторить', 'Кайталоо');
+  String get cancel => _t('Отменить', 'Токтотуу');
+  String get openSearch => _t('Обычный поиск', 'Кадимки издөө');
+  String get examplesTitle => _t('Например:', 'Мисалы:');
+
+  /// Подсказки на пустом экране: нажал — сразу поиск.
+  List<String> get examples => [
+        _t('Квартира', 'Батир'),
+        _t('Работа', 'Жумуш'),
+        _t('Авто', 'Авто'),
+        _t('Услуги', 'Кызматтар'),
+      ];
+
+  /// Запрос серверу для кнопки «Весь город»: то же жильё, но без района.
+  String housingRequest(HousingType? type) => switch (type) {
+        HousingType.flat => _t('Нужна квартира', 'Батир керек'),
+        HousingType.room => _t('Нужна комната', 'Бөлмө керек'),
+        HousingType.bed => _t('Нужна койка', 'Койка-орун керек'),
+        null => _t('Нужно жильё', 'Жильё керек'),
+      };
+
   String get inThisDistrict => _t('В этом районе', 'Ушул районда');
   String get newBadge => _t('Новое', 'Жаңы');
   String showMore(int count) => _t('Показать ещё $count', 'Дагы $count көрсөтүү');
@@ -62,26 +86,57 @@ class SabrSpeech {
   List<SabrChoice> get choices => [
         SabrChoice(
           HousingType.flat,
+          _t('Квартира', 'Батир'),
           _t('Отдельная квартира', 'Өзүнчө батир'),
-          _t('Студия, однушка, двушка…', 'Студия, бир же эки бөлмөлүү…'),
         ),
         SabrChoice(
           HousingType.room,
           _t('Комната', 'Бөлмө'),
-          _t('Отдельная комната в квартире', 'Батирдеги өзүнчө бөлмө'),
+          _t('Комната', 'Бөлмө'),
         ),
         SabrChoice(
           HousingType.bed,
+          _t('Койка', 'Койка-орун'),
           _t('Койко-место', 'Койка-орун'),
-          _t('С другими людьми, дешевле', 'Башкалар менен бирге, арзаныраак'),
         ),
       ];
+
+  String get typeQuestion =>
+      _t('Что именно ищете?', 'Так эмнени издеп жатасыз?');
+
+  static final _lastQuestion = RegExp(r'(?:^|(?<=[.!?…]\s))[^.!?…]*\?\s*$');
+  static final _aboutType =
+      RegExp('квартир|комнат|койк|батир|бөлмө|тип|түр', caseSensitive: false);
+
+  /// Вопрос о типе жилья задаёт строка над кнопками ([typeQuestion]), поэтому
+  /// из конца ответа его убираем. null — убирать нечего или весь ответ и есть
+  /// этот вопрос.
+  static List<String>? withoutTypeQuestion(List<String> paragraphs) {
+    if (paragraphs.isEmpty) return null;
+    final last = paragraphs.last.trim();
+    final match = _lastQuestion.firstMatch(last);
+    if (match == null || !_aboutType.hasMatch(match[0]!)) return null;
+    final rest = last.substring(0, match.start).trim();
+    // Не разрываем пару `**`.
+    if ('**'.allMatches(rest).length.isOdd) return null;
+    final next = [
+      ...paragraphs.take(paragraphs.length - 1),
+      if (rest.isNotEmpty) rest,
+    ];
+    return next.isEmpty ? null : next;
+  }
 
   /// Пока ждём ответ. Без названия категории: точки рисует экран.
   String thinking(SabrQuery q) {
     if (q.isEmpty) return _t('Секунду', 'Бир секунд');
     return _t('Ищу', 'Издеп жатам');
   }
+
+  /// Ответ модели бывает и 20 секунд — говорим, что не зависли.
+  String get thinkingLong =>
+      _t('Ещё немного, подбираю варианты', 'Дагы бир аз, варианттарды тандап жатам');
+  String get thinkingVeryLong =>
+      _t('Дольше обычного, но я ещё ищу', 'Адаттагыдан узак, бирок издеп жатам');
 
   String get loadFailed => _t(
         'Не получилось загрузить объявления. Проверьте интернет и попробуйте '
@@ -234,9 +289,6 @@ class SabrSpeech {
     if (r.districtEmpty) {
       return _t('В других районах: $n', 'Башка райондордо: $n');
     }
-    if (q.topic == SabrTopic.housing && q.housingType == null) {
-      return _t('Всё вперемешку: $n', 'Баары аралаш: $n');
-    }
     return _t('Найдено: $n', 'Табылды: $n');
   }
 
@@ -287,10 +339,7 @@ class SabrSpeech {
         return [
           SabrSlot(_t('Категория', 'Категория'), _t('работа', 'жумуш')),
           if (flags.isNotEmpty)
-            SabrSlot(_t('Условие', 'Шарт'), flags.join(', '))
-          else
-            SabrSlot(_t('Условие', 'Шарт'), _t('любое', 'баары'),
-                missing: true),
+            SabrSlot(_t('Условие', 'Шарт'), flags.join(', ')),
           if (district != null) SabrSlot(districtLabel, district.label(ky: ky)),
         ];
       case SabrTopic.taxi:

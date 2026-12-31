@@ -78,7 +78,7 @@ class ListingsRow extends SupabaseDataRow {
   /// app — из приложения, parse — парсинг (supabase/listing_feed_layers.sql).
   String? get origin => getField<String>('origin');
 
-  /// Метки Sabr AI (supabase/sabr_ai.sql). Пока SQL не применён — всегда null.
+  /// Метки Dos Ai (supabase/sabr_ai.sql). Пока SQL не применён — всегда null.
   String? get aiSubtype => getField<String>('ai_subtype');
   String? get aiOfferOrSeek => getField<String>('ai_offer_or_seek');
   String? get aiForWhom => getField<String>('ai_for_whom');

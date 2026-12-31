@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -297,6 +299,19 @@ void main() {
       expect(ru.slots(hello), isEmpty);
     });
 
+    test('type question moves out of the reply', () {
+      const cut = SabrSpeech.withoutTypeQuestion;
+      expect(cut(['Вот **центр**.', 'Квартиру или комнату?']),
+          ['Вот **центр**.']);
+      expect(cut(['Нашёл два варианта. Вам комнату или койку?']),
+          ['Нашёл два варианта.']);
+      // Другой вопрос, нет вопроса, только вопрос — текст не трогаем.
+      expect(cut(['Вот что есть.', 'На какой срок?']), isNull);
+      expect(cut(['Вот комнаты.']), isNull);
+      expect(cut(['Квартиру или комнату?']), isNull);
+      expect(cut(const []), isNull);
+    });
+
     test('slots show what is known and what is missing', () {
       final slots = ru.slots(parseSabrQuery('Нужна квартира в центре'));
       expect([
@@ -362,16 +377,19 @@ void main() {
 
       expect(asked.single.district?.id, 'center');
       // Тип жилья ещё не назван — комнаты и квартиры вместе.
-      expect(find.text('Всё вперемешку: 2'), findsOneWidget);
+      expect(find.text('Найдено: 2'), findsOneWidget);
       expect(find.text('Сдаётся комната в центре'), findsOneWidget);
       expect(find.text('Однушка в центре'), findsOneWidget);
       expect(find.text('Койко-место на Уралмаше'), findsNothing);
-      expect(find.text('Отдельная квартира'), findsOneWidget);
-      expect(find.text('Койко-место'), findsOneWidget);
+      expect(find.widgetWithText(SabrChip, 'Квартира'), findsOneWidget);
+      expect(find.widgetWithText(SabrChip, 'Койка'), findsOneWidget);
+      // Вопрос стоит один раз — над кнопками.
+      expect(find.text('Что именно ищете?'), findsOneWidget);
+      expect(find.textContaining('комнату или койку'), findsNothing);
 
       // Ответ на уточняющий вопрос — новый шаг диалога.
       // «Комната» есть и меткой на фото карточки — жмём именно кнопку.
-      final roomChoice = find.widgetWithText(SabrChoiceButton, 'Комната');
+      final roomChoice = find.widgetWithText(SabrChip, 'Комната');
       await tester.ensureVisible(roomChoice);
       await tester.pump();
       await tester.tap(roomChoice);
@@ -385,7 +403,77 @@ void main() {
       expect(find.text('Найдено: 1'), findsOneWidget);
       // На первый вопрос уже ответили — кнопки выбора остались только у
       // последнего ответа, а тип там известен.
-      expect(find.text('Отдельная квартира'), findsNothing);
+      expect(find.text('Что именно ищете?'), findsNothing);
+      expect(find.widgetWithText(SabrChip, 'Квартира'), findsNothing);
+    });
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 800));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    testWidgets('example starts a search', (tester) async {
+      final asked = <SabrQuery>[];
+      await tester.pumpWidget(app((q) async {
+        asked.add(q);
+        return _housing;
+      }));
+      for (final example in ['Квартира', 'Работа', 'Авто', 'Услуги']) {
+        expect(find.widgetWithText(SabrChip, example), findsOneWidget);
+      }
+      await tester.tap(find.widgetWithText(SabrChip, 'Работа'));
+      await settle(tester);
+      expect(asked.single.topic, SabrTopic.job);
+    });
+
+    testWidgets('whole city searches again',
+        (tester) async {
+      final asked = <SabrQuery>[];
+      await tester.pumpWidget(app((q) async {
+        asked.add(q);
+        return _housing;
+      }));
+      await tester.enterText(find.byType(TextField), 'Койка на Уралмаше');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await settle(tester);
+      expect(asked.single.district?.id, 'uralmash');
+
+      await tester.ensureVisible(find.text('Весь город'));
+      await tester.pump();
+      await tester.tap(find.text('Весь город'));
+      await settle(tester);
+      expect(asked, hasLength(2));
+      expect(asked.last.district, isNull);
+      expect(asked.last.housingType, HousingType.bed);
+    });
+
+    testWidgets('slow answer can be cancelled, late reply is dropped',
+        (tester) async {
+      final reply = Completer<List<SabrItem>>();
+      await tester.pumpWidget(app((q) => reply.future));
+      await tester.enterText(find.byType(TextField), 'Нужна комната');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
+      expect(find.text('Отменить'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.textContaining('Ещё немного'), findsOneWidget);
+
+      await tester.tap(find.text('Отменить'));
+      await tester.pump();
+      expect(find.text('Нужна комната'), findsOneWidget); // снова в поле
+      reply.complete(_housing);
+      await settle(tester);
+      expect(find.byType(SabrListingCard), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('filter keeps the order of the pool', () {
+      final cheap = [_housing[1], _housing[0]];
+      expect(_ids(sabrFilter(cheap, parseSabrQuery('койка'))),
+          ['bed-ural-2', 'bed-ural']);
     });
 
     testWidgets('load error offers a retry', (tester) async {
@@ -402,6 +490,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 800));
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.textContaining('Не получилось загрузить'), findsOneWidget);
+      expect(find.text('Обычный поиск'), findsOneWidget);
 
       await tester.tap(find.text('Повторить'));
       await tester.pump();

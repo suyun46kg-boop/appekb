@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -7,9 +10,9 @@ import '/services/ekb_image_url.dart';
 import '/theme/ekb_typography.dart';
 import 'sabr_speech.dart';
 
-/// Цвета экрана Dos Ai: синий чат и светлый фон с мелкими значками.
+/// Цвета экрана Dos Ai: синяя шапка и почти белый фон с мягким светом.
 abstract final class SabrColors {
-  static const bg = Color(0xFFE7EEF6);
+  static const bg = Color(0xFFFCFDFF);
   static const surface = Color(0xFFFFFFFF);
   static const surface2 = Color(0xFFF0F2F5);
   static const line = Color(0xFFE9EDEF);
@@ -21,12 +24,20 @@ abstract final class SabrColors {
   static const geoText = Color(0xFF8A5A00);
   static const geoBg = Color(0xFFFFF3C8);
   static const header = Color(0xFF1A56DB);
-  static const mine = Color(0xFFD6E6FF);
+  static const mine = Color(0xFFC3D9FF);
   static const send = Color(0xFF1A56DB);
-  static const doodle = Color(0xFF7E93B0);
+
+  /// Кнопка отправки, пока поле пустое.
+  static const sendIdle = Color(0xFFDCE8FF);
+  static const sendIdleIcon = Color(0xFF7C9FE6);
+  static const chipLine = Color(0xFFB9C9DE);
+
+  /// Мягкая тень: белое на почти белом фоне иначе теряется.
+  static const shadow = Color(0x2E1A3A7A);
 }
 
-/// Фон чата: много маленьких значков по теме объявлений.
+/// Фон чата «Едва заметный»: бледный синий свет сверху и жёлтый снизу.
+/// Макет — design/ai-assistant/dos-ai-soft-light.html.
 class SabrChatWallpaper extends StatelessWidget {
   const SabrChatWallpaper({super.key, required this.child});
 
@@ -44,74 +55,45 @@ class SabrChatWallpaper extends StatelessWidget {
 class _SabrWallpaperPainter extends CustomPainter {
   const _SabrWallpaperPainter();
 
-  static const _icons = <IconData>[
-    Icons.apartment_outlined,
-    Icons.home_outlined,
-    Icons.smart_toy_outlined,
-    Icons.directions_car_outlined,
-    Icons.local_taxi_outlined,
-    Icons.work_outline,
-    Icons.handyman_outlined,
-    Icons.shopping_bag_outlined,
-    Icons.vpn_key_outlined,
-    Icons.bed_outlined,
-    Icons.location_on_outlined,
-    Icons.search,
-    Icons.phone_outlined,
-    Icons.people_outline,
-    Icons.build_outlined,
-    Icons.chair_outlined,
-    Icons.cleaning_services_outlined,
-    Icons.two_wheeler_outlined,
-    Icons.kitchen_outlined,
-    Icons.badge_outlined,
+  /// Размер чата в макете.
+  static const _design = Size(390, 638);
+  static const _radius = 380.0;
+  static const _lights = [
+    (Offset(30, 60), Color(0xFF8FB4FF), 0.32),
+    (Offset(380, 580), Color(0xFFFFD84D), 0.30),
   ];
+
+  /// Плавное угасание света, чтобы не было видно края круга.
+  static const _falloff = [1.0, 0.82, 0.5, 0.2, 0.05, 0.0];
+  static const _stops = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0];
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = SabrColors.bg);
+    final area = Offset.zero & size;
+    canvas.drawRect(area, Paint()..color = SabrColors.bg);
+    if (size.isEmpty) return;
 
-    const step = 54.0;
-    const iconSize = 18.0;
-    final cols = (size.width / step).ceil() + 1;
-    final rows = (size.height / step).ceil() + 1;
-
-    for (var row = 0; row < rows; row++) {
-      for (var col = 0; col < cols; col++) {
-        final icon = _icons[(row * 7 + col * 3) % _icons.length];
-        final dx = col * step + (row.isOdd ? step / 2 : 0) + 8;
-        final dy = row * step + 10;
-        final angle = ((row + col) % 5 - 2) * 0.18;
-        _paintIcon(canvas, icon, Offset(dx, dy), iconSize, angle);
-      }
+    // Как в макете: заполняем весь экран, прижимая рисунок к низу.
+    final scale = math.max(
+      size.width / _design.width,
+      size.height / _design.height,
+    );
+    final origin = Offset(
+      (size.width - _design.width * scale) / 2,
+      size.height - _design.height * scale,
+    );
+    for (final (center, color, strength) in _lights) {
+      canvas.drawRect(
+        area,
+        Paint()
+          ..shader = ui.Gradient.radial(
+            origin + center * scale,
+            _radius * scale,
+            [for (final f in _falloff) color.withValues(alpha: strength * f)],
+            _stops,
+          ),
+      );
     }
-  }
-
-  void _paintIcon(
-    Canvas canvas,
-    IconData icon,
-    Offset at,
-    double size,
-    double angle,
-  ) {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: String.fromCharCode(icon.codePoint),
-        style: TextStyle(
-          fontSize: size,
-          fontFamily: icon.fontFamily,
-          package: icon.fontPackage,
-          color: SabrColors.doodle.withValues(alpha: 0.28),
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-
-    canvas.save();
-    canvas.translate(at.dx, at.dy);
-    canvas.rotate(angle);
-    painter.paint(canvas, Offset(-painter.width / 2, -painter.height / 2));
-    canvas.restore();
   }
 
   @override
@@ -337,96 +319,47 @@ class _SabrThinkingLinesState extends State<SabrThinkingLines>
   }
 }
 
-/// Строка «что я понял»: «Район: **центр**», «Тип: неясен».
+/// Строка «что я понял»: «Центр · тип неясен». Просто текст: таблетки
+/// выглядели как кнопки, но не нажимались.
 class SabrSlots extends StatelessWidget {
   const SabrSlots({super.key, required this.slots});
 
   final List<SabrSlot> slots;
 
+  static String _capitalize(String text) =>
+      text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        for (final slot in slots)
-          DecoratedBox(
-            decoration: slot.missing
-                ? const ShapeDecoration(
-                    shape: _DashedStadiumBorder(color: SabrColors.soft),
-                  )
-                : const ShapeDecoration(
-                    color: SabrColors.surface,
-                    shape: StadiumBorder(),
-                  ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(text: '${slot.label}: '),
-                    TextSpan(
-                      text: slot.value,
-                      style: slot.missing
-                          ? null
-                          : const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: SabrColors.ink,
-                            ),
-                    ),
-                  ],
-                ),
-                style: EkbTypography.inter(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                  height: 1.25,
-                  color: slot.missing ? SabrColors.muted : SabrColors.ink2,
+    return Text.rich(
+      TextSpan(
+        children: [
+          for (final (index, slot) in slots.indexed) ...[
+            if (index > 0) const TextSpan(text: ' · '),
+            if (slot.missing)
+              TextSpan(
+                text: index == 0
+                    ? '${slot.label} ${slot.value}'
+                    : '${slot.label.toLowerCase()} ${slot.value}',
+              )
+            else
+              TextSpan(
+                text: index == 0 ? _capitalize(slot.value) : slot.value,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: SabrColors.ink,
                 ),
               ),
-            ),
-          ),
-      ],
+          ],
+        ],
+      ),
+      style: EkbTypography.inter(
+        fontSize: 13,
+        height: 1.35,
+        color: SabrColors.muted,
+      ),
     );
   }
-}
-
-/// Пунктирная рамка-«таблетка» (в CSS — `border-style: dashed`).
-class _DashedStadiumBorder extends ShapeBorder {
-  const _DashedStadiumBorder({required this.color});
-
-  final Color color;
-
-  @override
-  EdgeInsetsGeometry get dimensions => EdgeInsets.zero;
-
-  @override
-  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
-      getOuterPath(rect, textDirection: textDirection);
-
-  @override
-  Path getOuterPath(Rect rect, {TextDirection? textDirection}) => Path()
-    ..addRRect(
-      RRect.fromRectAndRadius(rect, Radius.circular(rect.shortestSide / 2)),
-    );
-
-  @override
-  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    const dash = 4.0;
-    const gap = 3.0;
-    for (final metric
-        in getOuterPath(rect.deflate(0.5)).computeMetrics()) {
-      for (var at = 0.0; at < metric.length; at += dash + gap) {
-        canvas.drawPath(metric.extractPath(at, at + dash), paint);
-      }
-    }
-  }
-
-  @override
-  ShapeBorder scale(double t) => this;
 }
 
 /// Чип-переключатель под ответом: «До 10 000 ₽», «С жильём».
@@ -448,10 +381,11 @@ class SabrChip extends StatelessWidget {
       button: true,
       selected: selected,
       child: Material(
-        color: selected ? SabrColors.ink : Colors.transparent,
+        // Белый фон: на обоях чата прозрачный чип не похож на кнопку.
+        color: selected ? SabrColors.send : Colors.white,
         shape: StadiumBorder(
           side: BorderSide(
-            color: selected ? SabrColors.ink : SabrColors.line,
+            color: selected ? SabrColors.send : SabrColors.chipLine,
           ),
         ),
         clipBehavior: Clip.antiAlias,
@@ -474,61 +408,6 @@ class SabrChip extends StatelessWidget {
                 ),
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Кнопка уточняющего вопроса: «Комната — отдельная комната в квартире».
-class SabrChoiceButton extends StatelessWidget {
-  const SabrChoiceButton({
-    super.key,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      elevation: 0.4,
-      shadowColor: const Color(0x33000000),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: EkbTypography.inter(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w600,
-                  color: SabrColors.ink,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: EkbTypography.inter(
-                  fontSize: 12.5,
-                  height: 1.35,
-                  color: SabrColors.muted,
-                ),
-              ),
-            ],
           ),
         ),
       ),
@@ -641,10 +520,8 @@ class SabrListingCard extends StatelessWidget {
     final badge = this.badge;
     final timeLabel = this.timeLabel;
 
-    return Material(
+    final card = Material(
       color: Colors.white,
-      elevation: 0.4,
-      shadowColor: const Color(0x33000000),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
       ),
@@ -793,6 +670,21 @@ class SabrListingCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+
+    // Та же мягкая тень, что у сообщений: у Material она плотнее снизу.
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: const [
+          BoxShadow(
+            color: SabrColors.shadow,
+            blurRadius: 6,
+            offset: Offset(0, 1),
+          ),
+        ],
+      ),
+      child: card,
     );
   }
 }

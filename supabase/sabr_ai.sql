@@ -1,4 +1,4 @@
--- Sabr AI: поля разметки, районы, поиск, журнал.
+-- Dos Ai: поля разметки, районы, поиск, журнал.
 -- Владелец применяет сам в SQL Editor. Edge-функции выкладывает отдельно.
 -- Разметку объявлений Dos Ai не делает: метки пишет другой агент.
 
@@ -42,13 +42,13 @@ create index if not exists listings_ai_processed_at_idx
   where ai_processed_at is null and ai_manual = false;
 
 comment on column public.listings.ai_subtype is
-  'Sabr AI: bed / room / flat / studio / unrecognized';
+  'Dos Ai: bed / room / flat / studio / unrecognized';
 comment on column public.listings.ai_offer_or_seek is
-  'Sabr AI: offer = сдают/берут соседа, seek = сами ищут жильё';
+  'Dos Ai: offer = сдают/берут соседа, seek = сами ищут жильё';
 comment on column public.listings.ai_for_whom is
-  'Sabr AI: кому подходит объявление';
+  'Dos Ai: кому подходит объявление';
 comment on column public.listings.ai_district is
-  'Sabr AI: id из sabr_districts';
+  'Dos Ai: id из sabr_districts';
 comment on column public.listings.ai_manual is
   'true — владелец правил руками, агент не перезаписывает';
 
@@ -149,7 +149,7 @@ insert into public.sabr_config (key, value) values
   ('assistant_prompt', jsonb_build_object(
     'ru',
     $prompt$
-Ты помощник Sabr AI в приложении EKBKG для кыргызов в Екатеринбурге.
+Ты помощник Dos Ai в приложении EKBKG для кыргызов в Екатеринбурге.
 Отвечай на языке пользователя (русский или кыргызский). Коротко и просто.
 
 Правила:
@@ -200,7 +200,7 @@ alter table public.sabr_query_log enable row level security;
 revoke all on table public.sabr_query_log from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
--- 5. Поиск по меткам Sabr AI
+-- 5. Поиск по меткам Dos Ai
 -- ---------------------------------------------------------------------------
 
 create or replace function public.sabr_search(
