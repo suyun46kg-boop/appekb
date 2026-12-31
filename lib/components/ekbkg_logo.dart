@@ -26,6 +26,12 @@ class EkbkgLogo extends StatelessWidget {
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.fill;
+    // Round-joined outline softens the petal tips.
+    final outline = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeJoin = StrokeJoin.round;
 
     for (var i = 0; i < 12; i++) {
       final angle = i * math.pi / 6;
@@ -34,6 +40,7 @@ class EkbkgLogo extends StatelessWidget {
       canvas.rotate(angle);
       canvas.translate(0, -petalDistance);
       canvas.drawPath(_petalPath, paint);
+      canvas.drawPath(_petalPath, outline);
       canvas.restore();
     }
 
@@ -41,9 +48,9 @@ class EkbkgLogo extends StatelessWidget {
   }
 
   static final _petalPath = Path()
-    ..moveTo(0, -15)
-    ..cubicTo(7.6, -9.8, 7.6, 9.8, 0, 15)
-    ..cubicTo(-7.6, 9.8, -7.6, -9.8, 0, -15)
+    ..moveTo(0, -13.8)
+    ..cubicTo(7.13, -9, 7.13, 9, 0, 13.8)
+    ..cubicTo(-7.13, 9, -7.13, -9, 0, -13.8)
     ..close();
 
   @override

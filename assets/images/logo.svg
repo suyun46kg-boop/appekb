@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" aria-label="EKBKG">
   <!--
     D = R + G + L
-    R=18  G=4  L=15  W=7.6  ?  D=37
+    R=18  G=4  L=13.8+1.2 (round stroke)  W=7.13  ?  D=37
   -->
   <defs>
-    <path id="petal" d="M0,-15 C7.6,-9.8 7.6,9.8 0,15 C-7.6,9.8 -7.6,-9.8 0,-15Z" fill="#FFCC00"/>
+    <path id="petal" d="M0,-13.8 C7.13,-9 7.13,9 0,13.8 C-7.13,9 -7.13,-9 0,-13.8Z" fill="#FFCC00" stroke="#FFCC00" stroke-width="2.4" stroke-linejoin="round"/>
   </defs>
 
   <g transform="translate(60,60)">
